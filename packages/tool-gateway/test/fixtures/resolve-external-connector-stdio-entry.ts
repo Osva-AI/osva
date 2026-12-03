@@ -124,6 +124,53 @@ export function resolveExternalConnectorStdioEntry(
   return undefined;
 }
 
+const DEFAULT_SIBLING_CONNECTORS_REPO = "osva-connectors";
+
+/**
+ * Resolves the osva-connectors checkout used by B7.x in-repo stdio wrapper fixtures.
+ * Honors `OSVA_CONNECTORS_ROOT`, then a sibling `../osva-connectors` directory when
+ * {@link options.osvaRepoRoot} is provided (matches acceptance runner behavior).
+ */
+export function resolveOsvaConnectorsCheckoutRoot(options?: {
+  readonly osvaRepoRoot?: string;
+}): string | undefined {
+  const explicit = process.env.OSVA_CONNECTORS_ROOT?.trim();
+  if (explicit !== undefined && explicit.length > 0) {
+    const resolved = path.resolve(explicit);
+    return fs.existsSync(resolved) ? resolved : undefined;
+  }
+
+  const osvaRoot = options?.osvaRepoRoot?.trim();
+  if (osvaRoot === undefined || osvaRoot.length === 0) {
+    return undefined;
+  }
+
+  const sibling = path.resolve(osvaRoot, "..", DEFAULT_SIBLING_CONNECTORS_REPO);
+  return fs.existsSync(sibling) ? sibling : undefined;
+}
+
+/** Built connector dist artifacts required by B7.3 Shopify + GA4 stdio wrapper fixtures. */
+export function osvaConnectorsB7_3ConnectorDistsReady(
+  connectorsRoot: string,
+): boolean {
+  const root = path.resolve(connectorsRoot);
+  const shopifyConnector = path.join(
+    root,
+    "packages",
+    "shopify",
+    "dist",
+    "connector.js",
+  );
+  const ga4Connector = path.join(
+    root,
+    "packages",
+    "ga4",
+    "dist",
+    "connector.js",
+  );
+  return fs.existsSync(shopifyConnector) && fs.existsSync(ga4Connector);
+}
+
 export function isExternalConnectorIntegrationRequired(
   requireEnvVars: readonly string[],
 ): boolean {

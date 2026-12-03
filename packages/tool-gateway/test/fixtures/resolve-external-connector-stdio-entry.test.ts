@@ -7,8 +7,10 @@ import {
   applyConnectorsRootStdioFixtureEnvironment,
   isExternalConnectorIntegrationRequired,
   missingExternalConnectorFixtureMessage,
+  osvaConnectorsB7_3ConnectorDistsReady,
   resolveConnectorCheckoutNodeModulesForStdioEntry,
   resolveExternalConnectorStdioEntry,
+  resolveOsvaConnectorsCheckoutRoot,
   stdioEntryHasConnectorFixtureDependencies,
 } from "./resolve-external-connector-stdio-entry.js";
 
@@ -214,6 +216,77 @@ describe("applyConnectorsRootStdioFixtureEnvironment", () => {
     expect(env.OSVA_CONNECTORS_ROOT).toBe("C:\\osva-connectors");
     expect(env.OSVA_GITHUB_CONNECTOR_TEST_STDIO_ENTRY).toBeUndefined();
     expect(env.KEEP).toBe("1");
+  });
+});
+
+describe("resolveOsvaConnectorsCheckoutRoot", () => {
+  let savedEnv: Record<string, string | undefined>;
+
+  afterEach(() => {
+    restoreEnv(savedEnv);
+  });
+
+  it("prefers OSVA_CONNECTORS_ROOT when set", () => {
+    savedEnv = saveEnv();
+    const checkout = fs.mkdtempSync(path.join(os.tmpdir(), "osva-conn-"));
+    process.env.OSVA_CONNECTORS_ROOT = checkout;
+    expect(resolveOsvaConnectorsCheckoutRoot({ osvaRepoRoot: checkout })).toBe(
+      checkout,
+    );
+  });
+
+  it("falls back to sibling osva-connectors when env is unset", () => {
+    savedEnv = saveEnv();
+    const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "osva-sandbox-"));
+    const osvaRoot = path.join(sandbox, "osva");
+    const connectors = path.join(sandbox, "osva-connectors");
+    fs.mkdirSync(osvaRoot);
+    fs.mkdirSync(connectors);
+    expect(resolveOsvaConnectorsCheckoutRoot({ osvaRepoRoot: osvaRoot })).toBe(
+      connectors,
+    );
+    fs.rmSync(sandbox, { recursive: true, force: true });
+  });
+
+  it("returns undefined when env and sibling checkout are unavailable", () => {
+    savedEnv = saveEnv();
+    const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "osva-sandbox-iso-"));
+    const osvaRoot = path.join(sandbox, "osva-only");
+    fs.mkdirSync(osvaRoot);
+    expect(resolveOsvaConnectorsCheckoutRoot({ osvaRepoRoot: osvaRoot })).toBe(
+      undefined,
+    );
+    fs.rmSync(sandbox, { recursive: true, force: true });
+  });
+
+  it("returns undefined when OSVA_CONNECTORS_ROOT points at a missing path", () => {
+    savedEnv = saveEnv();
+    process.env.OSVA_CONNECTORS_ROOT = path.join(
+      os.tmpdir(),
+      `osva-missing-connectors-${Date.now()}`,
+    );
+    expect(
+      resolveOsvaConnectorsCheckoutRoot({
+        osvaRepoRoot: fs.mkdtempSync(path.join(os.tmpdir(), "osva-repo-")),
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe("osvaConnectorsB7_3ConnectorDistsReady", () => {
+  it("requires shopify and ga4 connector dist entrypoints", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "osva-conn-dist-"));
+    expect(osvaConnectorsB7_3ConnectorDistsReady(root)).toBe(false);
+
+    const shopifyDir = path.join(root, "packages", "shopify", "dist");
+    const ga4Dir = path.join(root, "packages", "ga4", "dist");
+    fs.mkdirSync(shopifyDir, { recursive: true });
+    fs.mkdirSync(ga4Dir, { recursive: true });
+    fs.writeFileSync(path.join(shopifyDir, "connector.js"), "");
+    expect(osvaConnectorsB7_3ConnectorDistsReady(root)).toBe(false);
+
+    fs.writeFileSync(path.join(ga4Dir, "connector.js"), "");
+    expect(osvaConnectorsB7_3ConnectorDistsReady(root)).toBe(true);
   });
 });
 

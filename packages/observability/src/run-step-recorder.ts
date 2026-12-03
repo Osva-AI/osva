@@ -428,9 +428,11 @@ class ObservabilityModelGateway implements RuntimeModelGateway {
       modelProfileVersionId: request.modelProfileVersionId,
     });
 
-    void this.deps.runs.insertRunningRunStep(running).catch((error) => {
-      this.deps.logger?.error("observability.run_step_start_failed", error);
-    });
+    const runStepInsert = this.deps.runs
+      .insertRunningRunStep(running)
+      .catch((error) => {
+        this.deps.logger?.error("observability.run_step_start_failed", error);
+      });
 
     this.deps.logger?.info("observability.model_step_started", {
       runId: this.execution.runId,
@@ -460,6 +462,7 @@ class ObservabilityModelGateway implements RuntimeModelGateway {
       runStepId,
       perfStartedAt,
       telemetry,
+      runStepInsert,
     });
   }
 
@@ -505,7 +508,9 @@ class ObservabilityModelGateway implements RuntimeModelGateway {
     readonly runStepId: RunStepId;
     readonly perfStartedAt: number;
     readonly telemetry: ReturnType<typeof resolveInstrumentation>;
+    readonly runStepInsert: Promise<void>;
   }): AsyncGenerator<ModelStreamEvent> {
+    await options.runStepInsert;
     const budget = await options.budgetPromise;
     const inner = this.inner.generateCompletionStream(
       options.request,

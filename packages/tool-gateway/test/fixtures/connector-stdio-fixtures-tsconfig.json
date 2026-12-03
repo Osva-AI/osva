@@ -5,5 +5,9 @@
     "outDir": ".build",
     "types": ["node"]
   },
-  "include": ["stdio-shopify-fixture.ts", "stdio-ga4-fixture.ts"]
+  "include": [
+    "stdio-shopify-fixture.ts",
+    "stdio-ga4-fixture.ts",
+    "b7-3-fixture-readiness.ts"
+  ]
 }

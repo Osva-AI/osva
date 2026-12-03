@@ -1,8 +1,13 @@
-import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type { ConnectorVersionId, ToolVersionId } from "@osva-ai/contracts";
 
+import {
+  isB7_3FixtureStdioAvailable as isB7_3FixtureStdioAvailableFromReadiness,
+  resolveGa4FixtureStdioEntryOrUndefined,
+  resolveShopifyFixtureStdioEntryOrUndefined,
+} from "../../../../packages/tool-gateway/test/fixtures/b7-3-fixture-readiness.js";
 import {
   FAKE_GA4_ACCESS_TOKEN,
   MOCK_PROPERTY_ID,
@@ -11,8 +16,7 @@ import {
   FAKE_SHOPIFY_ACCESS_TOKEN,
   MOCK_SHOP,
 } from "../../../../packages/tool-gateway/test/fixtures/mock-shopify-http-server.js";
-import { resolveGa4ConnectorTestStdioEntry } from "../../../../packages/tool-gateway/test/fixtures/resolve-ga4-connector-test-entry.js";
-import { resolveShopifyConnectorTestStdioEntry } from "../../../../packages/tool-gateway/test/fixtures/resolve-shopify-connector-test-entry.js";
+import { resolveOsvaConnectorsCheckoutRoot } from "../../../../packages/tool-gateway/test/fixtures/resolve-external-connector-stdio-entry.js";
 
 import {
   buildStdioTransportConfig,
@@ -42,29 +46,15 @@ export const COMMERCE_LEAK_MARKER = "DO_NOT_LEAK_IN_TOOL_OUTPUT";
 export const FIXTURE_GA4_PROPERTY_ID = MOCK_PROPERTY_ID;
 export const FIXTURE_SHOPIFY_SHOP = "osva-fixture.myshopify.com";
 
+const OSVA_REPO_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../..",
+);
+
 export function isB7_3FixtureStdioAvailable(): boolean {
-  return (
-    resolveShopifyFixtureStdioEntryOrUndefined() !== undefined &&
-    resolveGa4FixtureStdioEntryOrUndefined() !== undefined
-  );
-}
-
-function resolveShopifyFixtureStdioEntryOrUndefined(): string | undefined {
-  const explicit = process.env.OSVA_B7_3_SHOPIFY_FIXTURE_STDIO_ENTRY?.trim();
-  if (explicit !== undefined && explicit.length > 0) {
-    const resolved = path.resolve(explicit);
-    return fs.existsSync(resolved) ? resolved : undefined;
-  }
-  return resolveShopifyConnectorTestStdioEntry();
-}
-
-function resolveGa4FixtureStdioEntryOrUndefined(): string | undefined {
-  const explicit = process.env.OSVA_B7_3_GA4_FIXTURE_STDIO_ENTRY?.trim();
-  if (explicit !== undefined && explicit.length > 0) {
-    const resolved = path.resolve(explicit);
-    return fs.existsSync(resolved) ? resolved : undefined;
-  }
-  return resolveGa4ConnectorTestStdioEntry();
+  return isB7_3FixtureStdioAvailableFromReadiness({
+    osvaRepoRoot: OSVA_REPO_ROOT,
+  });
 }
 
 export function resolveShopifyFixtureStdioEntry(): string {
@@ -89,8 +79,10 @@ export function resolveGa4FixtureStdioEntry(): string {
 
 function connectorsRootEnvironment():
   Readonly<Record<string, string>> | undefined {
-  const root = process.env.OSVA_CONNECTORS_ROOT?.trim();
-  if (root === undefined || root.length === 0) {
+  const root = resolveOsvaConnectorsCheckoutRoot({
+    osvaRepoRoot: OSVA_REPO_ROOT,
+  });
+  if (root === undefined) {
     return undefined;
   }
   return { OSVA_CONNECTORS_ROOT: root };

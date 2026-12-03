@@ -9,6 +9,7 @@ import {
   runSetupPipeline,
   setupExitCode,
 } from "../src/setup/index.js";
+import * as portOwnership from "../src/setup/port-ownership.js";
 import type { ProbeSpawnFn } from "../src/setup/probe-spawn.js";
 import type { LoopbackPortProbeFn } from "../src/setup/run-setup.js";
 
@@ -131,6 +132,56 @@ describe("osva setup preflight", () => {
       report.checks.find((check) => check.id === "docker_compose")?.status,
     ).toBe("FAIL");
     expect(report.result).toBe("fail");
+  });
+
+  it("completes preflight-only with explicit ports when probe reports available", async () => {
+    const stdout = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation(() => true);
+    try {
+      const code = await runSetupCommand(
+        { "preflight-only": true },
+        {
+          OSVA_PUBLISH_WEB_PORT: "51900",
+          OSVA_PUBLISH_MCP_PORT: "51901",
+        },
+        {
+          spawn: healthyDockerSpawn(),
+          probeLoopbackPort: async () => ({ kind: "available" }),
+        },
+      );
+      const output = stdout.mock.calls.map((call) => String(call[0])).join("");
+      expect(output).toContain("Preflight");
+      expect(output).not.toMatch(/osva_ak_/);
+      expect(code).toBeGreaterThanOrEqual(0);
+      expect(code).toBeLessThanOrEqual(1);
+    } finally {
+      stdout.mockRestore();
+    }
+  });
+
+  it("rejects explicit publish ports before preflight when probe reports in use", async () => {
+    const ownershipSpy = vi
+      .spyOn(portOwnership, "assessLoopbackPortOwnership")
+      .mockResolvedValue({
+        ownership: "foreign_application",
+        detail: "occupied by another listener",
+      });
+    try {
+      await expect(
+        runSetupCommand(
+          { "preflight-only": true },
+          { OSVA_PUBLISH_WEB_PORT: "51910" },
+          {
+            spawn: healthyDockerSpawn(),
+            probeLoopbackPort: async (port) =>
+              port === 51910 ? { kind: "in_use" } : { kind: "available" },
+          },
+        ),
+      ).rejects.toThrow(/Explicit web port 51910 is not available/i);
+    } finally {
+      ownershipSpy.mockRestore();
+    }
   });
 
   it("fails when a publish port is occupied", async () => {
