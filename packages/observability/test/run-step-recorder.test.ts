@@ -513,6 +513,140 @@ describe("RunStepRecorder", () => {
     });
   });
 
+  it("finalizes a model stream step even when run-step insert is slow", async () => {
+    const runs = new MemoryRunRepository();
+    const modelProfiles = new MemoryModelProfileRepository();
+    const modelProfileVersionId =
+      "mpv-stream-slow" as import("@osva-ai/contracts").ModelProfileVersionId;
+
+    await modelProfiles.saveModelProfile(
+      ModelProfile.create({
+        id: "mp-stream-slow" as import("@osva-ai/contracts").ModelProfileId,
+        workspaceId: "ws-1" as import("@osva-ai/contracts").WorkspaceId,
+        key: "primary",
+        name: "Primary",
+        createdAt: NOW,
+      }),
+    );
+    await modelProfiles.saveModelProfileVersion(
+      ModelProfileVersion.create({
+        id: modelProfileVersionId,
+        modelProfileId:
+          "mp-stream-slow" as import("@osva-ai/contracts").ModelProfileId,
+        version: 1,
+        provider: "OPENAI",
+        model: "gpt-test",
+        pricing: {
+          currency: "USD",
+          inputUsdMicrosPerMillionTokens: 1_000_000,
+          outputUsdMicrosPerMillionTokens: 2_000_000,
+        },
+        createdAt: NOW,
+      }),
+    );
+    await seedRunningRunAndAttempt(runs, {
+      modelProfileVersionBindings: { primary: modelProfileVersionId },
+    });
+
+    const insertStarted = deferred<void>();
+    const insertGate = deferred<void>();
+    const baseInsert = runs.insertRunningRunStep.bind(runs);
+    const slowInsertRunStep: typeof runs.insertRunningRunStep = async (
+      step,
+    ) => {
+      insertStarted.resolve();
+      await insertGate.promise;
+      return baseInsert(step);
+    };
+    runs.insertRunningRunStep = slowInsertRunStep;
+
+    const execution: ExecutionRequest = {
+      runId,
+      runAttemptId,
+      workspaceId,
+      agentId,
+      agentVersionId,
+      timeoutMs: 30_000,
+      input: { prompt: "hello" },
+      effectiveConfig: {},
+      runtime: {
+        type: "TRUSTED_TYPESCRIPT",
+        entrypoint: "agent.ts",
+        integrity: "sha256:00",
+      },
+      modelProfileVersionBindings: { primary: modelProfileVersionId },
+      toolVersionBindings: {},
+      memoryNamespaceBindings: {},
+      knowledgeIndexBindings: {},
+      toolGrants: [],
+      policyContext: {},
+    };
+
+    const streamEvents = [
+      {
+        streamFormatVersion: MODEL_STREAM_EVENT_FORMAT_VERSION,
+        streamId: "s-slow",
+        sequence: 0,
+        kind: "TEXT_DELTA" as const,
+        textDelta: "hello",
+      },
+      {
+        streamFormatVersion: MODEL_STREAM_EVENT_FORMAT_VERSION,
+        streamId: "s-slow",
+        sequence: 1,
+        kind: "USAGE_FINAL" as const,
+        usage: { inputUnits: 120, outputUnits: 15 },
+        providerRequestId: "req-stream-slow",
+      },
+      {
+        streamFormatVersion: MODEL_STREAM_EVENT_FORMAT_VERSION,
+        streamId: "s-slow",
+        sequence: 2,
+        kind: "COMPLETED" as const,
+        finishReason: "stop" as const,
+        providerRequestId: "req-stream-slow",
+      },
+    ];
+
+    const inner = {
+      generateCompletionStream() {
+        return (async function* () {
+          for (const event of streamEvents) {
+            yield event;
+          }
+        })();
+      },
+    } as unknown as ModelGateway;
+
+    const recorder = createRunStepRecorder(execution, {
+      runs,
+      modelProfiles,
+      clock: { now: () => NOW },
+      ids: { createId: () => "step-stream-slow" },
+    });
+
+    const consume = (async () => {
+      for await (const event of recorder
+        .wrapModelGateway(inner)
+        .generateCompletionStream({
+          modelProfileVersionId,
+          messages: [{ role: "user", content: "hello" }],
+        })) {
+        void event;
+      }
+    })();
+
+    await insertStarted.promise;
+    insertGate.resolve();
+    await consume;
+
+    const steps = runs.snapshotRunSteps();
+    expect(steps).toHaveLength(1);
+    expect(steps[0]?.status).toBe("SUCCEEDED");
+    expect(steps[0]?.inputTokens).toBe(120);
+    expect(steps[0]?.outputTokens).toBe(15);
+  });
+
   it("records a succeeded knowledge step without query text", async () => {
     const runs = new MemoryRunRepository();
     const knowledgeIndexBindings = {
@@ -582,3 +716,21 @@ describe("RunStepRecorder", () => {
     expect(JSON.stringify(steps[0])).not.toContain("secret query");
   });
 });
+
+function deferred<T>(): {
+  readonly promise: Promise<T>;
+  resolve(value?: T): void;
+} {
+  let resolveFn: (value: T | PromiseLike<T>) => void = () => {
+    /* replaced */
+  };
+  const promise = new Promise<T>((resolve) => {
+    resolveFn = resolve;
+  });
+  return {
+    promise,
+    resolve: (value) => {
+      resolveFn(value as T);
+    },
+  };
+}
