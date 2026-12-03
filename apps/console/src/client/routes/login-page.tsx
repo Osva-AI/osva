@@ -1,6 +1,18 @@
 import { useState, type FormEvent } from "react";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
+import { AuthenticatedLoginRouter } from "../components/auth/authenticated-login-router";
+import {
+  AuthCompactBrandLockup,
+  AuthLayout,
+} from "../components/auth/auth-layout";
+import { AuthFormHeader } from "../components/auth/auth-form-header";
+import { AuthSecondaryNav } from "../components/auth/auth-secondary-nav";
+import { PasswordField } from "../components/auth/password-field";
+import { LoadingBlock } from "../components/loading/loading-block";
+import { Button } from "../components/ui/button";
+import { TextField } from "../components/ui/field";
+import { InlineMessage } from "../components/ui/inline-message";
 import { useAuth } from "../context/auth-context";
 import { consoleFetch, ConsoleApiError } from "../lib/console-api";
 import { sanitizeReturnPath } from "../lib/return-path";
@@ -16,21 +28,25 @@ export function LoginPage() {
 
   const returnTo = sanitizeReturnPath(searchParams.get("returnTo"));
 
+  if (auth.sessionQuery.isLoading) {
+    return (
+      <AuthLayout compactBrand={<AuthCompactBrandLockup />}>
+        <div className="auth-form-panel auth-form-panel-loading">
+          <LoadingBlock label="Checking session…" />
+        </div>
+      </AuthLayout>
+    );
+  }
+
   if (auth.isAuthenticated) {
-    if (auth.workspaces.length === 1 && auth.selectedWorkspace === undefined) {
-      auth.selectWorkspace(auth.workspaces[0]!.workspaceId);
-    }
-    if (auth.workspaces.length === 1) {
-      return <Navigate to={returnTo ?? "/overview"} replace />;
-    }
-    if (auth.selectedWorkspace !== undefined) {
-      return <Navigate to={returnTo ?? "/overview"} replace />;
-    }
-    return <Navigate to="/select-workspace" replace />;
+    return <AuthenticatedLoginRouter returnTo={returnTo} />;
   }
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
+    if (submitting) {
+      return;
+    }
     setSubmitting(true);
     setError(undefined);
     try {
@@ -41,12 +57,12 @@ export function LoginPage() {
       });
       setPassword("");
       await auth.sessionQuery.refetch();
+      await auth.refetchWorkspaces();
       const workspaces = await consoleFetch<{
         workspaces: { workspaceId: string }[];
       }>("/api/v1/auth/workspaces");
       if (workspaces.workspaces.length === 0) {
-        navigate("/login", { replace: true });
-        setError("Your account has no workspace access yet.");
+        navigate("/overview", { replace: true });
         return;
       }
       if (workspaces.workspaces.length === 1) {
@@ -65,7 +81,9 @@ export function LoginPage() {
         setError(
           submitError.status === 401
             ? "Email or password is incorrect."
-            : submitError.message,
+            : submitError.status >= 500
+              ? "The control plane is unavailable. Try again shortly."
+              : submitError.message,
         );
       } else {
         setError("Sign-in failed. Try again.");
@@ -76,45 +94,47 @@ export function LoginPage() {
   }
 
   return (
-    <main className="auth-panel">
-      <h1>Sign in to OSVA Console</h1>
-      <form onSubmit={(event) => void onSubmit(event)}>
-        <label>
-          Email
-          <input
-            autoComplete="username"
+    <AuthLayout compactBrand={<AuthCompactBrandLockup />}>
+      <div className="auth-form-panel">
+        <AuthFormHeader
+          title="Welcome back"
+          description="Sign in to your OSVA workspace."
+        />
+        <form className="auth-form" onSubmit={(event) => void onSubmit(event)}>
+          <TextField
+            label="Email address"
             name="email"
             type="email"
+            autoComplete="username"
+            placeholder="you@company.com"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             required
+            showRequiredBadge={false}
           />
-        </label>
-        <label>
-          Password
-          <input
-            autoComplete="current-password"
+          <PasswordField
+            label="Password"
             name="password"
-            type="password"
+            autoComplete="current-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             required
           />
-        </label>
-        {error !== undefined ? (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <button type="submit" disabled={submitting}>
-          {submitting ? "Signing in…" : "Sign in"}
-        </button>
-      </form>
-      <p className="auth-links">
-        <Link to="/setup">Complete first-time setup</Link>
-        {" · "}
-        <Link to="/recovery">Recovery with operator token</Link>
-      </p>
-    </main>
+          {error !== undefined ? (
+            <InlineMessage tone="error">{error}</InlineMessage>
+          ) : null}
+          <Button
+            type="submit"
+            variant="primary"
+            className="auth-form-submit"
+            loading={submitting}
+            disabled={submitting}
+          >
+            Sign in
+          </Button>
+        </form>
+        <AuthSecondaryNav />
+      </div>
+    </AuthLayout>
   );
 }

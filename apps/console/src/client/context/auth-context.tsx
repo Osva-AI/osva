@@ -40,6 +40,9 @@ interface AuthContextValue {
   readonly session: HumanSession | undefined;
   readonly user: HumanUserProfile | undefined;
   readonly workspaces: readonly WorkspaceMembershipSummary[];
+  readonly membershipsLoading: boolean;
+  readonly membershipsError: boolean;
+  readonly refetchWorkspaces: () => Promise<unknown>;
   readonly selectedWorkspaceId: string | undefined;
   readonly selectedWorkspace: WorkspaceMembershipSummary | undefined;
   readonly sessionQuery: ReturnType<typeof useQuery<HumanSession>>;
@@ -102,6 +105,11 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   });
 
   const workspaces = workspacesQuery.data ?? [];
+  const membershipsLoading =
+    sessionQuery.isSuccess &&
+    workspacesQuery.isLoading &&
+    workspacesQuery.data === undefined;
+  const membershipsError = sessionQuery.isSuccess && workspacesQuery.isError;
   const authorizedIds = useMemo(
     () => workspaces.map((workspace) => workspace.workspaceId),
     [workspaces],
@@ -154,6 +162,9 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       session: sessionQuery.data,
       user: userQuery.data,
       workspaces,
+      membershipsLoading,
+      membershipsError,
+      refetchWorkspaces: workspacesQuery.refetch,
       selectedWorkspaceId: reconciledSelection,
       selectedWorkspace,
       sessionQuery,
@@ -169,6 +180,9 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       sessionQuery.isSuccess,
       userQuery.data,
       workspaces,
+      membershipsLoading,
+      membershipsError,
+      workspacesQuery.refetch,
       reconciledSelection,
       selectedWorkspace,
       sessionQuery,
