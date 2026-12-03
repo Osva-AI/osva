@@ -5,9 +5,17 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  allocateFreeLoopbackPorts,
+  holdLoopbackPort,
+} from "./helpers/ephemeral-loopback-ports.js";
+import {
   removeTempDir,
   runCliSubprocess,
 } from "./helpers/run-cli-subprocess.js";
+
+/** Former hardcoded preflight ports; kept only to prove tests do not rely on them. */
+const LEGACY_PREFLIGHT_WEB_PORT = 40_200;
+const LEGACY_PREFLIGHT_MCP_PORT = 40_201;
 
 const TEST_API_KEY = "osva_ak_test.secretvalue";
 
@@ -73,18 +81,64 @@ describe("osva bin entrypoint", () => {
   });
 
   it("runs setup preflight without credentials", async () => {
+    const [webPort, mcpPort] = await allocateFreeLoopbackPorts(2);
     const result = await runCliSubprocess(["setup", "--preflight-only"], {
       env: {
         OSVA_API_KEY: "",
         OSVA_BASE_URL: "",
-        OSVA_PUBLISH_WEB_PORT: "40200",
-        OSVA_PUBLISH_MCP_PORT: "40201",
+        OSVA_PUBLISH_WEB_PORT: String(webPort),
+        OSVA_PUBLISH_MCP_PORT: String(mcpPort),
       },
     });
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain("OSVA Setup");
     expect(result.stdout).toContain("Preflight");
     expect(result.stdout).not.toMatch(/osva_ak_/);
+  });
+
+  it("runs setup preflight while legacy fixed ports are occupied", async () => {
+    await holdLoopbackPort(LEGACY_PREFLIGHT_WEB_PORT, servers);
+    await holdLoopbackPort(LEGACY_PREFLIGHT_MCP_PORT, servers);
+    const [webPort, mcpPort] = await allocateFreeLoopbackPorts(2);
+    expect(webPort).not.toBe(LEGACY_PREFLIGHT_WEB_PORT);
+    expect(mcpPort).not.toBe(LEGACY_PREFLIGHT_MCP_PORT);
+
+    const result = await runCliSubprocess(["setup", "--preflight-only"], {
+      env: {
+        OSVA_API_KEY: "",
+        OSVA_BASE_URL: "",
+        OSVA_PUBLISH_WEB_PORT: String(webPort),
+        OSVA_PUBLISH_MCP_PORT: String(mcpPort),
+      },
+    });
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain("Preflight");
+  });
+
+  it("rejects explicit publish ports that are unavailable", async () => {
+    const heldPorts = await allocateFreeLoopbackPorts(1);
+    const webPort = heldPorts[0];
+    if (webPort === undefined) {
+      throw new Error("Expected a loopback web port.");
+    }
+    await holdLoopbackPort(webPort, servers);
+    const mcpPorts = await allocateFreeLoopbackPorts(1);
+    const mcpPort = mcpPorts[0];
+    if (mcpPort === undefined) {
+      throw new Error("Expected a loopback MCP port.");
+    }
+
+    const result = await runCliSubprocess(["setup", "--preflight-only"], {
+      env: {
+        OSVA_API_KEY: "",
+        OSVA_BASE_URL: "",
+        OSVA_PUBLISH_WEB_PORT: String(webPort),
+        OSVA_PUBLISH_MCP_PORT: String(mcpPort),
+      },
+    });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/Explicit web port .*not available/i);
+    expect(result.stderr).not.toMatch(/osva_ak_/);
   });
 
   it("runs doctor without credentials", async () => {
