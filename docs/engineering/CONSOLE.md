@@ -50,6 +50,22 @@ If **5173** or **4174** are already in use, set **`OSVA_CONSOLE_VITE_PORT`** and
 
 **Isolated Compose example** (custom publish port / project): point **`OSVA_BASE_URL`** at the published web URL (for example `http://127.0.0.1:8083` for project `osva-m103c`). Verification notes: [`M10_3_SETUP_VERIFICATION.md`](M10_3_SETUP_VERIFICATION.md).
 
+## Human authentication UX (account entry)
+
+Routes `/login`, `/setup`, `/recovery`, and `/select-workspace` share the Console authentication shell (branding panel + centered form). Setup and recovery use **operator-issued one-time tokens** (`pnpm identity:bootstrap`, `pnpm identity:recover`, or membership provisioning); there is no public registration or email-based forgot-password flow.
+
+Client-side password hints mirror Better Auth **1.7.10** defaults (minimum eight characters). Server validation remains authoritative (see `docs/architecture/HUMAN_AUTHENTICATION.md`).
+
+Browser acceptance for authentication UI:
+
+```bash
+pnpm --filter @osva/console exec vitest run --config vitest.integration.browser.config.ts test/integration/ux-v2-auth-browser.integration.test.ts
+```
+
+Evidence screenshots are written under `apps/console/artifacts/ux-v2-auth-browser/` (gitignored). Playwright is required; Chromium install: `pnpm exec playwright install chromium`.
+
+`verify:changed` / branch impact includes this suite when authentication client files change (`console-auth` obligation in `scripts/verification/branch-impact.mjs`). Hosted CI does not run this file today; the M12.3 browser job runs a different acceptance path.
+
 ## Security model
 
 Community Console (M11 Slice 3+) is a **human-session operator application** for workspace-scoped control-plane work. Users sign in through the Console BFF; the browser never receives API keys or session tokens in JSON. UI permission hiding is not authorization—the API remains authoritative. Console is not packaged in Compose or Helm by default. Email invitations, SSO, and SCIM remain deferred.

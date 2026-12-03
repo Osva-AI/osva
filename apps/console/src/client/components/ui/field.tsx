@@ -20,6 +20,7 @@ interface FieldShellProps {
   readonly error?: string;
   readonly optional?: boolean;
   readonly required?: boolean;
+  readonly showRequiredBadge?: boolean;
   readonly children: ReactNode;
 }
 
@@ -30,6 +31,7 @@ export function FieldShell({
   error,
   optional,
   required,
+  showRequiredBadge = true,
   children,
 }: FieldShellProps) {
   const hintId = hint !== undefined ? `${htmlFor}-hint` : undefined;
@@ -39,7 +41,7 @@ export function FieldShell({
     <div className={`field${error !== undefined ? " is-invalid" : ""}`}>
       <label htmlFor={htmlFor} className="field-label">
         {label}
-        {required ? (
+        {required && showRequiredBadge ? (
           <span className="field-badge field-badge-required">Required</span>
         ) : null}
         {optional ? (
@@ -71,6 +73,7 @@ export interface TextFieldProps extends Omit<
   readonly error?: string;
   readonly optional?: boolean;
   readonly required?: boolean;
+  readonly showRequiredBadge?: boolean;
 }
 
 export function TextField({
@@ -80,6 +83,7 @@ export function TextField({
   error,
   optional,
   required,
+  showRequiredBadge,
   className,
   ...inputProps
 }: TextFieldProps) {
@@ -96,6 +100,7 @@ export function TextField({
       error={error}
       optional={optional}
       required={required}
+      showRequiredBadge={showRequiredBadge}
     >
       <input
         id={fieldId}
@@ -103,6 +108,7 @@ export function TextField({
         aria-invalid={error !== undefined ? true : undefined}
         aria-describedby={describedBy(hintId, errorId)}
         required={required}
+        aria-required={required ? true : undefined}
         {...inputProps}
       />
     </FieldShell>

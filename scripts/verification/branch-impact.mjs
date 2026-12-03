@@ -137,6 +137,16 @@ function matchRules(paths, packages) {
     ) {
       note("console-routes", normalized);
     }
+    if (
+      normalized.startsWith("apps/console/src/client/components/auth/") ||
+      normalized.includes("routes/login-page") ||
+      normalized.includes("routes/token-password-page") ||
+      normalized.includes("routes/select-workspace-page") ||
+      normalized.includes("auth-context.tsx") ||
+      normalized.includes("ux-v2-auth-browser")
+    ) {
+      note("console-auth", normalized);
+    }
     if (normalized.startsWith("apps/")) {
       note("app-surface", normalized);
     }
@@ -393,6 +403,18 @@ export async function buildVerificationPlan(paths, options = {}) {
     });
   }
 
+  if (matchedSpecific.has("console-auth")) {
+    targeted.push({
+      packageName: "@osva/console",
+      label: "Console authentication UX regression",
+      relativeTestFiles: [
+        "test/auth-pages.test.tsx",
+        "test/fragment-token.test.ts",
+        "test/human-password-policy.test.ts",
+      ],
+    });
+  }
+
   if (matchedSpecific.has("agent-studio")) {
     targeted.push({
       packageName: "@osva/console",
@@ -512,6 +534,30 @@ export async function buildVerificationPlan(paths, options = {}) {
         "Evaluation Studio or quality-gate UI changes require M13.7.5 browser acceptance.",
       runInIntegrationProfile: true,
       requiresDocker: true,
+    });
+  }
+
+  if (matchedSpecific.has("console-auth")) {
+    addObligation({
+      id: "console-auth-browser",
+      label: "Console authentication UX browser acceptance",
+      commandArgv: [
+        "pnpm",
+        "--filter",
+        "@osva/console",
+        "exec",
+        "vitest",
+        "run",
+        "--config",
+        "vitest.integration.browser.config.ts",
+        "test/integration/ux-v2-auth-browser.integration.test.ts",
+      ],
+      command:
+        "pnpm --filter @osva/console exec vitest run --config vitest.integration.browser.config.ts test/integration/ux-v2-auth-browser.integration.test.ts",
+      reason:
+        "Authentication shell, account-entry routes, or auth navigation changes require UX V2 auth browser evidence.",
+      runInIntegrationProfile: true,
+      requiresDocker: false,
     });
   }
 

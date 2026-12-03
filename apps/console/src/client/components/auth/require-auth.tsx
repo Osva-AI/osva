@@ -3,13 +3,22 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/auth-context";
 import { sanitizeReturnPath } from "../../lib/return-path";
 import { LoadingBlock } from "../loading/loading-block";
+import { AuthCompactBrandLockup, AuthLayout } from "./auth-layout";
+import { MembershipsErrorPanel } from "./memberships-error-panel";
+import { NoWorkspaceAccessPanel } from "./no-workspace-access-panel";
 
 export function RequireAuth() {
   const auth = useAuth();
   const location = useLocation();
 
   if (auth.sessionQuery.isLoading) {
-    return <LoadingBlock label="Checking session…" />;
+    return (
+      <AuthLayout compactBrand={<AuthCompactBrandLockup />}>
+        <div className="auth-form-panel auth-form-panel-loading">
+          <LoadingBlock label="Checking session…" />
+        </div>
+      </AuthLayout>
+    );
   }
 
   if (auth.sessionQuery.isError || !auth.isAuthenticated) {
@@ -28,16 +37,22 @@ export function RequireWorkspace() {
   const auth = useAuth();
   const location = useLocation();
 
-  if (auth.workspaces.length === 0) {
+  if (auth.membershipsLoading) {
     return (
-      <main className="main-panel">
-        <h1>No workspace access</h1>
-        <p>
-          Your account is active but has no workspace memberships. Ask a
-          workspace owner to provision access.
-        </p>
-      </main>
+      <AuthLayout compactBrand={<AuthCompactBrandLockup />}>
+        <div className="auth-form-panel auth-form-panel-loading">
+          <LoadingBlock label="Loading workspaces…" />
+        </div>
+      </AuthLayout>
     );
+  }
+
+  if (auth.membershipsError) {
+    return <MembershipsErrorPanel onRetry={() => auth.refetchWorkspaces()} />;
+  }
+
+  if (auth.workspaces.length === 0) {
+    return <NoWorkspaceAccessPanel />;
   }
 
   if (auth.selectedWorkspace === undefined) {
