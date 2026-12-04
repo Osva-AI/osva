@@ -2,11 +2,12 @@ export function ModelsConceptsPanel() {
   return (
     <details className="models-v2-concepts-details panel">
       <summary className="models-v2-concepts-summary">
-        How models work in OSVA
+        How AI models work in OSVA
       </summary>
       <p className="muted models-v2-concepts-lead">
-        Provider connections hold credentials and endpoints. Model profiles hold
-        immutable versions agents bind in Studio.
+        Provider connections store how OSVA reaches an AI service. Models store
+        the model identifier and which connection configuration to use. Agent
+        Studio binds a specific model configuration version when you publish.
       </p>
       <div className="models-v2-concepts-grid">
         <article className="models-v2-concept-card">
@@ -17,10 +18,11 @@ export function ModelsConceptsPanel() {
           </p>
         </article>
         <article className="models-v2-concept-card">
-          <p className="models-v2-concept-title">Model profiles</p>
+          <p className="models-v2-concept-title">Models</p>
           <p className="muted">
-            Named bundles of immutable versions with provider model ids and
-            optional connection bindings.
+            Reusable names and model identifiers with version history. Updating
+            a configuration creates a new version without changing agents
+            already pinned to an earlier one.
           </p>
         </article>
       </div>

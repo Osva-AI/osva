@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 
 import { ConnectionVersionPicker } from "../components/models/connection-version-picker";
 import { ModelsSectionNav } from "../components/models/models-section-nav";
+import { ProviderLogo } from "../components/models/provider-logo";
 import { ErrorState } from "../components/error-state/error-state";
 import { LoadingBlock } from "../components/loading/loading-block";
 import { Button, LinkButton } from "../components/ui/button";
@@ -17,6 +18,11 @@ import {
   useModelProfilesListQuery,
 } from "../hooks/use-models";
 import {
+  describeModelConfigurationStatus,
+  resolveLatestProfileVersion,
+  resolveProfileConfigurationStatus,
+} from "../lib/model-guided-setup";
+import {
   describeModelsWriteRoleRequirement,
   formatModelProviderLabel,
 } from "../lib/model-resource-presentation";
@@ -30,6 +36,7 @@ export function ModelProfileDetailPage() {
   const appendMutation = useAppendModelProfileVersionMutation(
     modelProfileId ?? "",
   );
+  const [showUpdateForm, setShowUpdateForm] = useState(false);
   const [provider, setProvider] = useState("OPENAI");
   const [model, setModel] = useState("");
   const [connectionVersionId, setConnectionVersionId] = useState("");
@@ -51,6 +58,15 @@ export function ModelProfileDetailPage() {
   const profile = profilesQuery.data?.modelProfiles.find(
     (item) => item.id === modelProfileId,
   );
+  const versions = versionsQuery.data?.versions ?? [];
+  const latestVersion = useMemo(
+    () => resolveLatestProfileVersion(versions),
+    [versions],
+  );
+  const configurationStatus = resolveProfileConfigurationStatus(versions);
+  const incomplete = configurationStatus !== "configured";
+  const statusLabel = describeModelConfigurationStatus(configurationStatus);
+  const pillClass = incomplete ? "incomplete" : "configured";
 
   return (
     <div
@@ -59,35 +75,15 @@ export function ModelProfileDetailPage() {
     >
       <PageHeader
         title={profile?.name ?? "Model profile"}
-        subtitle={
-          profile !== undefined
-            ? `Key ${profile.key} · append immutable versions agents bind in Studio.`
-            : "Model profile detail"
-        }
+        subtitle="Review saved model configuration before publishing agents."
         actions={
           <LinkButton variant="secondary" to="/models">
-            Back to profiles
+            Back to Models
           </LinkButton>
         }
       />
 
       <ModelsSectionNav active="profiles" />
-
-      <details className="models-v2-tech-details">
-        <summary>Technical identifiers</summary>
-        <dl className="meta-list">
-          <div>
-            <dt>ModelProfile ID</dt>
-            <dd className="mono">{modelProfileId}</dd>
-          </div>
-          {profile !== undefined ? (
-            <div>
-              <dt>Key</dt>
-              <dd className="mono">{profile.key}</dd>
-            </div>
-          ) : null}
-        </dl>
-      </details>
 
       {!canWrite ? (
         <section className="activity-v2-degraded" role="status">
@@ -96,84 +92,8 @@ export function ModelProfileDetailPage() {
         </section>
       ) : null}
 
-      {canWrite ? (
-        <SectionPanel
-          title="Append model profile version"
-          description="Each append is immutable. Bind a connection version so runs can reach your provider."
-        >
-          <div className="filters models-v2-filters">
-            <SelectField
-              id="model-profile-provider"
-              label="Provider"
-              value={provider}
-              onChange={(event) => setProvider(event.target.value)}
-            >
-              <option value="OPENAI">OpenAI</option>
-              <option value="ANTHROPIC">Anthropic</option>
-              <option value="GOOGLE_GEMINI">Google Gemini</option>
-            </SelectField>
-            <TextField
-              id="model-profile-model"
-              label="Model identifier"
-              hint="Provider model id (for example gpt-4o)."
-              required
-              value={model}
-              onChange={(event) => {
-                setModel(event.target.value);
-                setAppendMessage(undefined);
-              }}
-              placeholder="gpt-4o"
-            />
-          </div>
-          <ConnectionVersionPicker
-            value={connectionVersionId}
-            onChange={(next) => {
-              setConnectionVersionId(next);
-              setAppendMessage(undefined);
-            }}
-          />
-          {appendMessage !== undefined ? (
-            <p className="models-v2-success" role="status">
-              {appendMessage}
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            variant="primary"
-            loading={appendMutation.isPending}
-            disabled={model.trim().length === 0}
-            onClick={() =>
-              void appendMutation
-                .mutateAsync({
-                  provider,
-                  model: model.trim(),
-                  ...(connectionVersionId.trim().length > 0
-                    ? {
-                        modelProviderConnectionVersionId:
-                          connectionVersionId.trim(),
-                      }
-                    : {}),
-                })
-                .then((created) => {
-                  setModel("");
-                  setConnectionVersionId("");
-                  setAppendMessage(
-                    `Appended version ${String(created.version)} (${formatModelProviderLabel(created.provider)} / ${created.model}).`,
-                  );
-                  void versionsQuery.refetch();
-                })
-                .catch(() => {
-                  setAppendMessage(undefined);
-                })
-            }
-          >
-            Append version
-          </Button>
-        </SectionPanel>
-      ) : null}
-
       {versionsQuery.isLoading ? (
-        <LoadingBlock label="Loading versions…" />
+        <LoadingBlock label="Loading model configuration…" />
       ) : null}
       {versionsQuery.isError ? (
         <ErrorState
@@ -181,57 +101,201 @@ export function ModelProfileDetailPage() {
           error={versionsQuery.error}
         />
       ) : null}
+
       {versionsQuery.data !== undefined ? (
-        <SectionPanel
-          title="Immutable versions"
-          description="Agent Studio binds one of these ids when you publish."
+        <section
+          className="models-detail-summary"
+          aria-labelledby="profile-summary-heading"
         >
-          {versionsQuery.data.versions.length === 0 ? (
-            <p className="muted" role="status">
-              No versions yet. Append one above to make this profile usable in
-              agents.
-            </p>
-          ) : (
-            <DataTableRegion caption="Model profile versions">
-              <thead>
-                <tr>
-                  <th scope="col">Version</th>
-                  <th scope="col">Provider</th>
-                  <th scope="col">Model</th>
-                  <th scope="col">Connection</th>
-                  <th scope="col">Version ID</th>
-                </tr>
-              </thead>
-              <tbody>
-                {versionsQuery.data.versions.map((version) => (
-                  <tr key={version.id}>
-                    <td>{version.version}</td>
-                    <td>{formatModelProviderLabel(version.provider)}</td>
-                    <td className="mono">{version.model}</td>
-                    <td>
-                      {version.modelProviderConnectionVersionId !== undefined &&
-                      version.modelProviderConnectionVersionId.length > 0 ? (
-                        <details className="models-v2-tech-details">
-                          <summary>Bound</summary>
-                          <span className="mono">
-                            {version.modelProviderConnectionVersionId}
-                          </span>
-                        </details>
-                      ) : (
-                        <span className="muted">Not bound</span>
-                      )}
-                    </td>
-                    <td>
-                      <details className="models-v2-tech-details">
-                        <summary className="mono">{version.id}</summary>
-                      </details>
-                    </td>
+          <h2 id="profile-summary-heading" className="visually-hidden">
+            Model profile summary
+          </h2>
+          <div className="models-detail-summary-head">
+            {latestVersion?.provider !== undefined ? (
+              <ProviderLogo provider={latestVersion.provider} size="lg" />
+            ) : null}
+            <div>
+              <p className="models-detail-summary-title">
+                {profile?.name ?? "Model profile"}
+              </p>
+              {latestVersion?.model !== undefined ? (
+                <p className="mono muted">{latestVersion.model}</p>
+              ) : (
+                <p className="muted">No model identifier saved yet.</p>
+              )}
+            </div>
+            <span
+              className={`models-status-pill models-status-pill-${pillClass}`}
+              data-status={configurationStatus}
+            >
+              {statusLabel}
+            </span>
+          </div>
+          <dl className="models-kv-summary">
+            <div className="models-kv-row">
+              <dt>Provider</dt>
+              <dd>
+                {latestVersion?.provider !== undefined
+                  ? formatModelProviderLabel(latestVersion.provider)
+                  : "—"}
+              </dd>
+            </div>
+            <div className="models-kv-row">
+              <dt>Configuration version</dt>
+              <dd>
+                {latestVersion?.version !== undefined
+                  ? `Version ${String(latestVersion.version)}`
+                  : "Not saved yet"}
+              </dd>
+            </div>
+            <div className="models-kv-row">
+              <dt>Connectivity</dt>
+              <dd>Not verified</dd>
+            </div>
+          </dl>
+          {canWrite && !showUpdateForm ? (
+            incomplete ? (
+              <Link className="button button-primary" to="/models">
+                Complete setup
+              </Link>
+            ) : (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => setShowUpdateForm(true)}
+              >
+                Update model configuration
+              </Button>
+            )
+          ) : null}
+        </section>
+      ) : null}
+
+      {canWrite && showUpdateForm ? (
+        <div data-testid="models-profile-update-form">
+          <SectionPanel
+            title="Update model configuration"
+            description="Saving creates a new immutable version."
+          >
+            <div className="filters models-v2-filters models-detail-update-fields">
+              <SelectField
+                id="model-profile-provider"
+                label="Provider"
+                value={provider}
+                onChange={(event) => setProvider(event.target.value)}
+              >
+                <option value="OPENAI">OpenAI</option>
+                <option value="ANTHROPIC">Anthropic</option>
+                <option value="GOOGLE_GEMINI">Google Gemini</option>
+              </SelectField>
+              <TextField
+                id="model-profile-model"
+                label="Model identifier"
+                hint="Provider model id (for example gpt-4o)."
+                required
+                value={model}
+                onChange={(event) => {
+                  setModel(event.target.value);
+                  setAppendMessage(undefined);
+                }}
+                placeholder="gpt-4o"
+              />
+              <ConnectionVersionPicker
+                value={connectionVersionId}
+                onChange={(next) => {
+                  setConnectionVersionId(next);
+                  setAppendMessage(undefined);
+                }}
+              />
+            </div>
+            {appendMessage !== undefined ? (
+              <p className="models-v2-success" role="status">
+                {appendMessage}
+              </p>
+            ) : null}
+            <Button
+              type="button"
+              variant="primary"
+              loading={appendMutation.isPending}
+              disabled={model.trim().length === 0}
+              onClick={() =>
+                void appendMutation
+                  .mutateAsync({
+                    provider,
+                    model: model.trim(),
+                    ...(connectionVersionId.trim().length > 0
+                      ? {
+                          modelProviderConnectionVersionId:
+                            connectionVersionId.trim(),
+                        }
+                      : {}),
+                  })
+                  .then((created) => {
+                    setModel("");
+                    setConnectionVersionId("");
+                    setAppendMessage(
+                      `Saved configuration version ${String(created.version)}.`,
+                    );
+                    void versionsQuery.refetch();
+                  })
+                  .catch(() => setAppendMessage(undefined))
+              }
+            >
+              Save new version
+            </Button>
+          </SectionPanel>
+        </div>
+      ) : null}
+
+      <details className="models-v2-tech-details">
+        <summary>Developer details</summary>
+        <dl className="meta-list">
+          <div>
+            <dt>ModelProfile ID</dt>
+            <dd className="mono">{modelProfileId}</dd>
+          </div>
+          {profile !== undefined ? (
+            <div>
+              <dt>Identifier</dt>
+              <dd className="mono">{profile.key}</dd>
+            </div>
+          ) : null}
+        </dl>
+      </details>
+
+      {versionsQuery.data !== undefined ? (
+        <div className="models-detail-version-history">
+          <SectionPanel title="Version history">
+            {versions.length === 0 ? (
+              <p className="muted" role="status">
+                No configuration versions yet.
+              </p>
+            ) : (
+              <DataTableRegion caption="Model profile versions">
+                <thead>
+                  <tr>
+                    <th scope="col">Version</th>
+                    <th scope="col">Provider</th>
+                    <th scope="col">Model</th>
+                    <th scope="col">Connection version</th>
                   </tr>
-                ))}
-              </tbody>
-            </DataTableRegion>
-          )}
-        </SectionPanel>
+                </thead>
+                <tbody>
+                  {versions.map((version) => (
+                    <tr key={version.id}>
+                      <td>{version.version}</td>
+                      <td>{formatModelProviderLabel(version.provider)}</td>
+                      <td className="mono">{version.model}</td>
+                      <td className="mono">
+                        {version.modelProviderConnectionVersionId ?? "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </DataTableRegion>
+            )}
+          </SectionPanel>
+        </div>
       ) : null}
     </div>
   );

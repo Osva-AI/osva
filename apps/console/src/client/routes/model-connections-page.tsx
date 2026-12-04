@@ -1,24 +1,30 @@
-import { Link } from "react-router-dom";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
+import { ModelSetupDialog } from "../components/models/model-setup-dialog";
+import type { ModelSetupResumeState } from "../components/models/model-setup-dialog";
+import { ModelsConnectionList } from "../components/models/models-connection-list";
 import { ModelsSectionNav } from "../components/models/models-section-nav";
-import { EmptyState } from "../components/empty-state/empty-state";
+import { ProviderLogo } from "../components/models/provider-logo";
+import {
+  ModelsIconProvider,
+  ModelsIconRefresh,
+} from "../components/models/models-ui-icons";
 import { ErrorState } from "../components/error-state/error-state";
 import { LoadingBlock } from "../components/loading/loading-block";
 import { Button } from "../components/ui/button";
-import { DataTableRegion } from "../components/ui/data-table-region";
-import { SelectField, TextField } from "../components/ui/field";
 import { PageHeader } from "../components/ui/page-header";
-import { SectionPanel } from "../components/ui/section-panel";
 import { useAuthContextQuery } from "../hooks/use-auth-context";
 import {
-  useCreateModelProviderConnectionMutation,
-  useModelProviderConnectionsListQuery,
-} from "../hooks/use-models";
+  connectionVersionsMapFromOverview,
+  useModelConnectionsVersionsOverviewQuery,
+} from "../hooks/use-model-connections-overview";
+import { useModelProviderConnectionsListQuery } from "../hooks/use-models";
 import {
-  describeModelsWriteRoleRequirement,
-  formatModelProviderLabel,
-} from "../lib/model-resource-presentation";
+  buildConnectionSetupResumeState,
+  MODEL_PROVIDER_OPTIONS,
+  resolveConnectionConfigurationStatus,
+} from "../lib/model-guided-setup";
+import { describeModelsWriteRoleRequirement } from "../lib/model-resource-presentation";
 import { roleCanWriteControlPlaneResources } from "../lib/permissions";
 import { useWorkspaceQueryScope } from "../hooks/use-workspace-query-scope";
 
@@ -26,17 +32,55 @@ export function ModelConnectionsPage() {
   const workspaceId = useWorkspaceQueryScope();
   const authQuery = useAuthContextQuery();
   const connectionsQuery = useModelProviderConnectionsListQuery();
-  const createMutation = useCreateModelProviderConnectionMutation();
-  const [key, setKey] = useState("");
-  const [name, setName] = useState("");
-  const [provider, setProvider] = useState("OPENAI");
-  const [formError, setFormError] = useState<string | undefined>();
+  const versionsOverviewQuery = useModelConnectionsVersionsOverviewQuery();
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupResume, setSetupResume] = useState<
+    ModelSetupResumeState | undefined
+  >();
   const canWrite =
     authQuery.data !== undefined &&
     roleCanWriteControlPlaneResources(authQuery.data.role);
 
+  const connectionVersionsMap = useMemo(
+    () => connectionVersionsMapFromOverview(versionsOverviewQuery.data),
+    [versionsOverviewQuery.data],
+  );
+
   if (workspaceId === undefined) {
     return <LoadingBlock label="Select a workspace to manage connections." />;
+  }
+
+  const connections = connectionsQuery.data?.connections ?? [];
+  const isEmpty =
+    !connectionsQuery.isLoading &&
+    !connectionsQuery.isError &&
+    connections.length === 0;
+
+  const connectionListItems = useMemo(
+    () =>
+      connections.map((connection) => {
+        const versions = connectionVersionsMap.get(connection.id) ?? [];
+        const latest =
+          versions.length > 0
+            ? versions.reduce((best, item) =>
+                item.version > best.version ? item : best,
+              )
+            : undefined;
+        return {
+          connectionId: connection.id,
+          name: connection.name,
+          provider: connection.provider,
+          status: resolveConnectionConfigurationStatus(versions),
+          latestVersion: latest?.version,
+          versionCount: versions.length,
+        };
+      }),
+    [connectionVersionsMap, connections],
+  );
+
+  function openSetup(resume?: ModelSetupResumeState): void {
+    setSetupResume(resume);
+    setSetupOpen(true);
   }
 
   return (
@@ -46,16 +90,20 @@ export function ModelConnectionsPage() {
     >
       <PageHeader
         title="Provider connections"
-        subtitle="Workspace-owned endpoints and secret references with immutable versions."
+        subtitle="Manage how OSVA connects to your AI providers."
         actions={
-          <button
-            type="button"
-            className="button"
-            onClick={() => void connectionsQuery.refetch()}
-            disabled={connectionsQuery.isFetching}
-          >
-            Refresh
-          </button>
+          <>
+            {canWrite && !isEmpty ? (
+              <Button
+                type="button"
+                variant="primary"
+                className="models-soft-primary"
+                onClick={() => openSetup()}
+              >
+                Connect provider
+              </Button>
+            ) : null}
+          </>
         }
       />
 
@@ -68,7 +116,7 @@ export function ModelConnectionsPage() {
         </section>
       ) : null}
 
-      {connectionsQuery.isLoading ? (
+      {connectionsQuery.isLoading || versionsOverviewQuery.isLoading ? (
         <LoadingBlock label="Loading connections…" />
       ) : null}
       {connectionsQuery.isError ? (
@@ -77,97 +125,87 @@ export function ModelConnectionsPage() {
           error={connectionsQuery.error}
         />
       ) : null}
+      {versionsOverviewQuery.isError ? (
+        <ErrorState
+          title="Failed to load connection versions"
+          error={versionsOverviewQuery.error}
+        />
+      ) : null}
 
-      {canWrite ? (
-        <SectionPanel
-          title="Create connection"
-          description="Keys must be unique within the workspace. Secrets are stored as references, not shown here."
+      {isEmpty ? (
+        <section
+          className="models-onboarding panel"
+          data-testid="models-connections-empty"
         >
-          <div className="filters models-v2-filters">
-            <TextField
-              id="connection-key"
-              label="Key"
-              required
-              value={key}
-              onChange={(event) => {
-                setKey(event.target.value);
-                setFormError(undefined);
-              }}
-              error={
-                formError !== undefined && key.trim().length === 0
-                  ? formError
-                  : undefined
-              }
-            />
-            <TextField
-              id="connection-name"
-              label="Name"
-              required
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-            <SelectField
-              id="connection-provider"
-              label="Provider"
-              value={provider}
-              onChange={(event) => setProvider(event.target.value)}
-            >
-              <option value="OPENAI">OpenAI</option>
-              <option value="ANTHROPIC">Anthropic</option>
-              <option value="GOOGLE_GEMINI">Google Gemini</option>
-            </SelectField>
+          <div className="models-onboarding-icon-wrap" aria-hidden="true">
+            <ModelsIconProvider className="models-onboarding-icon" />
           </div>
-          <Button
-            type="button"
-            variant="primary"
-            loading={createMutation.isPending}
-            disabled={key.trim().length === 0 || name.trim().length === 0}
-            onClick={() => {
-              if (key.trim().length === 0) {
-                setFormError("Key is required.");
-                return;
-              }
-              void createMutation.mutateAsync({ key, name, provider });
-            }}
-          >
-            Create connection
-          </Button>
-        </SectionPanel>
+          <h2 className="models-onboarding-title">
+            Connect your first AI provider
+          </h2>
+          <p className="muted models-onboarding-lead">
+            Save credential references and endpoints so OSVA can reach your AI
+            providers.
+          </p>
+          <div className="models-onboarding-logos" aria-hidden="true">
+            {MODEL_PROVIDER_OPTIONS.map((option) => (
+              <ProviderLogo key={option.id} provider={option.id} size="md" />
+            ))}
+          </div>
+          {canWrite ? (
+            <Button
+              type="button"
+              variant="primary"
+              className="models-onboarding-primary models-soft-primary"
+              onClick={() => openSetup()}
+            >
+              Connect provider
+            </Button>
+          ) : (
+            <p className="muted">{describeModelsWriteRoleRequirement()}</p>
+          )}
+        </section>
       ) : null}
 
-      {connectionsQuery.data !== undefined ? (
-        <SectionPanel title="Connections">
-          {connectionsQuery.data.connections.length === 0 ? (
-            <EmptyState
-              title="No provider connections"
-              description="Create a connection to store endpoint and credential references."
-            />
-          ) : (
-            <DataTableRegion caption="Model provider connections">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Provider</th>
-                  <th scope="col">Key</th>
-                </tr>
-              </thead>
-              <tbody>
-                {connectionsQuery.data.connections.map((connection) => (
-                  <tr key={connection.id}>
-                    <td>
-                      <Link to={`/models/connections/${connection.id}`}>
-                        {connection.name}
-                      </Link>
-                    </td>
-                    <td>{formatModelProviderLabel(connection.provider)}</td>
-                    <td className="mono">{connection.key}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </DataTableRegion>
-          )}
-        </SectionPanel>
+      {!connectionsQuery.isLoading && connections.length > 0 ? (
+        <section className="models-resource-section panel">
+          <div className="models-list-toolbar models-list-toolbar--connections">
+            <button
+              type="button"
+              className="button models-list-toolbar-refresh"
+              data-testid="models-list-refresh"
+              onClick={() => {
+                void connectionsQuery.refetch();
+                void versionsOverviewQuery.refetch();
+              }}
+              disabled={connectionsQuery.isFetching}
+            >
+              <ModelsIconRefresh className="models-list-toolbar-icon" />
+              Refresh
+            </button>
+          </div>
+          <ModelsConnectionList
+            items={connectionListItems}
+            onCompleteSetup={(connectionId) => {
+              openSetup(buildConnectionSetupResumeState(connectionId));
+            }}
+          />
+        </section>
       ) : null}
+
+      <ModelSetupDialog
+        open={setupOpen}
+        mode="connection_only"
+        resume={setupResume}
+        onClose={() => {
+          setSetupOpen(false);
+          setSetupResume(undefined);
+        }}
+        onSaved={() => {
+          void connectionsQuery.refetch();
+          void versionsOverviewQuery.refetch();
+        }}
+      />
     </div>
   );
 }

@@ -34,17 +34,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("ModelsPage V2.7A", () => {
-  it("shows read-only guidance for viewers and hides create form", async () => {
+describe("ModelsPage UI.1", () => {
+  it("shows read-only guidance for viewers and onboarding without setup form", async () => {
     stubHumanSessionFetch("VIEWER", "ws-1", (url, init) => {
       const method = init?.method ?? "GET";
       if (url.includes("/api/v1/model-profiles") && method === "GET") {
+        if (url.includes("/versions")) {
+          return json({ versions: [] });
+        }
         return json({ modelProfiles: [] });
       }
       if (
         url.includes("/api/v1/model-provider-connections") &&
         method === "GET"
       ) {
+        if (url.includes("/versions")) {
+          return json({ versions: [] });
+        }
         return json({ connections: [] });
       }
       return undefined;
@@ -53,18 +59,30 @@ describe("ModelsPage V2.7A", () => {
     renderModels("/models");
 
     await waitFor(() => {
-      expect(screen.getByTestId("models-v2-page")).toBeTruthy();
+      expect(screen.getByTestId("models-empty-onboarding")).toBeTruthy();
     });
     expect(screen.getByText(/Read-only access/i)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Create profile" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Set up a model" })).toBeNull();
   });
 
-  it("separates connection summary from profiles for developers", async () => {
+  it("shows empty onboarding for developers and lists models when populated", async () => {
     stubHumanSessionFetch("DEVELOPER", "ws-1", (url, init) => {
       const method = init?.method ?? "GET";
       if (url.includes("/api/v1/model-profiles") && method === "GET") {
         if (url.includes("/versions")) {
-          return json({ versions: [] });
+          return json({
+            versions: [
+              {
+                id: "mpv-1",
+                modelProfileId: "mp-1",
+                version: 1,
+                provider: "OPENAI",
+                model: "gpt-4o",
+                modelProviderConnectionVersionId: "conn-ver-1",
+                createdAt: "2026-01-01T00:00:00.000Z",
+              },
+            ],
+          });
         }
         return json({
           modelProfiles: [
@@ -82,6 +100,20 @@ describe("ModelsPage V2.7A", () => {
         url.includes("/api/v1/model-provider-connections") &&
         method === "GET"
       ) {
+        if (url.includes("/versions")) {
+          return json({
+            versions: [
+              {
+                id: "conn-ver-1",
+                connectionId: "conn-1",
+                version: 1,
+                provider: "OPENAI",
+                credential: { configured: true },
+                createdAt: "2026-01-01T00:00:00.000Z",
+              },
+            ],
+          });
+        }
         return json({
           connections: [
             {
@@ -103,17 +135,41 @@ describe("ModelsPage V2.7A", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole("link", { name: "Workspace OpenAI" }),
-      ).toBeTruthy();
+        screen.getAllByRole("link", { name: "Primary" }).length,
+      ).toBeGreaterThan(0);
     });
+    expect(screen.getByRole("button", { name: "Add model" })).toBeTruthy();
+    expect(screen.queryByTestId("models-empty-onboarding")).toBeNull();
     expect(
-      screen
-        .getByRole("link", { name: "Workspace OpenAI" })
-        .getAttribute("href"),
-    ).toBe("/models/connections/conn-1");
-    expect(
-      screen.getByRole("link", { name: "Primary" }).getAttribute("href"),
+      screen.getAllByRole("link", { name: "Primary" })[0]?.getAttribute("href"),
     ).toBe("/models/mp-1");
-    expect(screen.getByRole("button", { name: "Create profile" })).toBeTruthy();
+    expect(screen.getAllByTestId("models-list-refresh")).toHaveLength(1);
+    expect(screen.getAllByText("Configured").length).toBeGreaterThan(0);
+  });
+
+  it("presents connections empty state without inline create form", async () => {
+    stubHumanSessionFetch("DEVELOPER", "ws-1", (url, init) => {
+      const method = init?.method ?? "GET";
+      if (
+        url.includes("/api/v1/model-provider-connections") &&
+        method === "GET"
+      ) {
+        if (url.includes("/versions")) {
+          return json({ versions: [] });
+        }
+        return json({ connections: [] });
+      }
+      if (url.includes("/api/v1/model-profiles") && method === "GET") {
+        return json({ modelProfiles: [] });
+      }
+      return undefined;
+    });
+
+    renderModels("/models/connections");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("models-connections-empty")).toBeTruthy();
+    });
+    expect(screen.queryByLabelText("Key")).toBeNull();
   });
 });
