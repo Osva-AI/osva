@@ -16,7 +16,7 @@ describe("kind acceptance", () => {
   it("runs when OSVA_KIND_ACCEPTANCE is enabled", async () => {
     if (process.env.OSVA_KIND_ACCEPTANCE !== "true") {
       console.log(
-        "SKIP kind acceptance: set OSVA_KIND_ACCEPTANCE=true (Linux CI release-readiness)",
+        "SKIP kind acceptance: set OSVA_KIND_ACCEPTANCE=true (Linux CI development/release workflows)",
       );
       return;
     }

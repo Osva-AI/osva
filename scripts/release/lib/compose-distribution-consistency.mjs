@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readReleaseVersion } from "../read-version.mjs";
+import { migrationHeadConsistencyFailures } from "./migration-history.mjs";
 import { readRepositoryMigrationHead } from "./read-migration-head.mjs";
 
 const REPO_ROOT = path.resolve(
@@ -96,10 +97,18 @@ function imageTag(imageRef) {
 }
 
 /**
- * @param {{ readonly repoRoot?: string }} [options]
+ * @typedef {"development" | "release"} DistributionConsistencyMode
+ */
+
+/**
+ * @param {{
+ *   readonly repoRoot?: string;
+ *   readonly mode?: DistributionConsistencyMode;
+ * }} [options]
  * @returns {{ readonly ok: boolean; readonly failures: string[]; readonly details: Record<string, string> }}
  */
 export function checkComposeDistributionConsistency(options = {}) {
+  const mode = options.mode ?? "release";
   const failures = [];
   const details = {};
 
@@ -147,24 +156,20 @@ export function checkComposeDistributionConsistency(options = {}) {
     typeof distribution.migrationHead === "string"
       ? distribution.migrationHead.trim()
       : "";
-  if (migrationHead.length === 0) {
-    failures.push(
-      "distribution.json must declare migrationHead for the shipped platform release.",
-    );
-  }
 
   const repositoryMigrationHead = readRepositoryMigrationHead();
   details.repositoryMigrationHead = repositoryMigrationHead;
+  details.distributionConsistencyMode = mode;
 
-  if (
-    migrationHead.length > 0 &&
-    repositoryMigrationHead !== migrationHead &&
-    distribution.platformVersion === platformVersion
-  ) {
-    failures.push(
-      `Repository migration head is '${repositoryMigrationHead}' but distribution.json migrationHead is '${migrationHead}'. Bump VERSION and refresh distribution metadata before publishing this platform release.`,
-    );
-  }
+  failures.push(
+    ...migrationHeadConsistencyFailures({
+      mode,
+      distributionMigrationHead: migrationHead,
+      repositoryMigrationHead,
+      distributionPlatformVersion: distribution.platformVersion ?? "",
+      platformVersion,
+    }),
+  );
 
   const catalog = readJson("upgrade-catalog.json");
   if (catalog.schemaVersion !== 1) {

@@ -40,6 +40,8 @@ passes or a concrete environmental limitation is explicitly reported.
 | `pnpm verify:python` | Same as GitHub `python-sdk` | From `sdks/python`: Ruff format/check, mypy, pytest, `python -m build`, then clean generated Python artifacts. |
 | `pnpm verify:ci:clean` | Before review | Environment check, safe generated-artifact clean, `pnpm install --frozen-lockfile`, Python SDK deps, `verify:ci`, `verify:python`, final clean, `git diff --check`, `git status`. |
 | `pnpm db:migrations:verify` | Before review (schema changes) | Read-only verification of locked Drizzle migration history (manifest hashes + journal order). Also run via CI harness tests. |
+| `pnpm release:distribution:check` | Development / pre-push (distribution touch) | Bundled compose distribution metadata vs `VERSION`, with **development** migration-head rules (repository head may advance beyond published distribution head). |
+| `pnpm release:distribution:check:release` | Before release qualification | Strict bundled migration-head equality required for publishable artifacts (`pnpm release:acceptance`, manual **Release qualification** workflow). |
 
 Typecheck always runs before build. That prevents stale `dist/*.d.ts` from
 hiding TypeScript errors.

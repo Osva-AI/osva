@@ -1,24 +1,10 @@
-name: Release readiness
+name: Release qualification
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-      - "feat/**"
-      - "chore/**"
-    paths:
-      - "VERSION"
-      - "packages/**"
-      - "sdks/python/**"
-      - "deploy/**"
-      - "Dockerfile"
-      - "scripts/release/**"
-      - "scripts/deployment/**"
-      - ".github/workflows/release-readiness.yml"
 
 concurrency:
-  group: release-readiness-${{ github.ref }}
+  group: release-qualification-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -53,14 +39,17 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ./sdks/python
 
-      - name: Release-readiness version alignment
+      - name: Workflow and version alignment tests
         run: node --test scripts/release/release-readiness-version.test.mjs
+
+      - name: Release qualification version gate
+        run: node scripts/release/release-qualification-version.mjs
 
       - name: Version consistency
         run: node scripts/release/version-consistency.mjs
 
-      - name: Compose distribution consistency
-        run: node scripts/release/compose-distribution-consistency.mjs
+      - name: Compose distribution consistency (release qualification)
+        run: node scripts/release/compose-distribution-consistency.mjs --mode release
 
       - name: Docs link check
         run: node scripts/release/docs-link-check.mjs
