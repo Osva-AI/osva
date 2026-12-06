@@ -21,6 +21,10 @@
     "./schemas": {
       "types": "./dist/schemas/index.d.ts",
       "import": "./dist/schemas/index.js"
+    },
+    "./external-secret-policy": {
+      "types": "./dist/external-secret-policy.d.ts",
+      "import": "./dist/external-secret-policy.js"
     }
   },
   "files": [

@@ -12,6 +12,8 @@ export function modelProfileToRow(profile: ModelProfile) {
     workspaceId: profile.workspaceId,
     key: profile.key,
     name: profile.name,
+    status: profile.status,
+    archivedAt: profile.archivedAt ?? null,
     createdAt: profile.createdAt,
   };
 }
@@ -22,6 +24,11 @@ export function modelProfileFromRow(row: ModelProfileRow): ModelProfile {
     workspaceId: row.workspaceId as WorkspaceId,
     key: row.key,
     name: row.name,
+    status: row.status === "ARCHIVED" ? "ARCHIVED" : "ACTIVE",
+    archivedAt:
+      row.archivedAt === null || row.archivedAt === undefined
+        ? undefined
+        : toDomainDate(row.archivedAt),
     createdAt: toDomainDate(row.createdAt),
   });
 }

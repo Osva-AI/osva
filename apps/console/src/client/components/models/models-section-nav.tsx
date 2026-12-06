@@ -10,7 +10,7 @@ const TABS: ReadonlyArray<{
   { id: "profiles", label: "Models", to: "/models" },
   {
     id: "connections",
-    label: "Provider connections",
+    label: "AI providers",
     to: "/models/connections",
   },
 ];

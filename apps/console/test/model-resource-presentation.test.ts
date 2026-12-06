@@ -23,7 +23,7 @@ describe("model-resource-presentation", () => {
     expect(formatConnectionCredentialStatus({})).toBe("Not set");
     expect(
       formatConnectionCredentialStatus({ credential: { configured: true } }),
-    ).toBe("Configured");
+    ).toBe("External secret reference");
   });
 
   it("builds human-readable connection version labels", () => {
@@ -54,6 +54,6 @@ describe("model-resource-presentation", () => {
           createdAt: "2026-01-01T00:00:00.000Z",
         },
       }),
-    ).toContain("Configured");
+    ).toContain("External secret reference");
   });
 });

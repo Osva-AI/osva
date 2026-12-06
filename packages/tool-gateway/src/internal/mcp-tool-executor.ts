@@ -42,7 +42,10 @@ export async function invokeMcpToolVersion(
     request.authorization.workspaceId,
   );
 
-  const executionConfig = toMcpConnectorExecutionConfig(connectorVersion);
+  const executionConfig = toMcpConnectorExecutionConfig(
+    connectorVersion,
+    request.authorization.workspaceId,
+  );
 
   try {
     const result = await deps.mcpClientPool.invokeTool({

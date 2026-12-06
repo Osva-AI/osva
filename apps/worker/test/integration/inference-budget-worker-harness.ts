@@ -329,6 +329,7 @@ export async function createBudgetWorkerStack(input: {
         endpoint: {
           baseUrl: `${input.fakeOrigin}/v1`,
           allowPrivateNetworks: true,
+          authorizeCredentialUse: true,
         },
         credentialRef: { key: "OPENAI_API_KEY" },
       },

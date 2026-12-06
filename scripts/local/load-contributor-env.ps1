@@ -52,7 +52,64 @@ if (-not $env:OSVA_KNOWLEDGE_EMBEDDING_DIMENSIONS) {
   $env:OSVA_KNOWLEDGE_EMBEDDING_DIMENSIONS = "384"
 }
 
-# Human auth (web + console)
+# Managed credential master key (web + worker). Never printed. Never overwritten.
+if (-not $env:OSVA_CREDENTIAL_MASTER_KEY -and -not $env:OSVA_CREDENTIAL_MASTER_KEY_FILE) {
+  $keyDir = Join-Path $RepoRoot ".osva"
+  if (-not (Test-Path $keyDir)) {
+    New-Item -ItemType Directory -Path $keyDir | Out-Null
+  }
+  $keyFile = Join-Path $keyDir "credential-master.key"
+  if (-not (Test-Path $keyFile)) {
+    $bytes = New-Object byte[] 32
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    Set-Content -Path $keyFile -Value ([Convert]::ToBase64String($bytes)) -NoNewline
+  }
+  $env:OSVA_CREDENTIAL_MASTER_KEY_FILE = $keyFile
+  if (-not $env:OSVA_CREDENTIAL_KEY_ID) {
+    $env:OSVA_CREDENTIAL_KEY_ID = "local-1"
+  }
+}
+
+# Human auth (web + console). Console BFF forwards the browser (or console) origin on
+# mutations; the web process must trust that origin for CSRF, not only its own base URL.
+if (-not $env:OSVA_CONSOLE_PORT) {
+  $env:OSVA_CONSOLE_PORT = "4174"
+}
+if (-not $env:OSVA_CONSOLE_VITE_PORT) {
+  $env:OSVA_CONSOLE_VITE_PORT = "5173"
+}
+$contributorWebOrigin = "http://127.0.0.1:$($env:OSVA_WEB_PORT)"
+$contributorConsoleOrigin = "http://127.0.0.1:$($env:OSVA_CONSOLE_PORT)"
+$contributorViteOrigin = "http://127.0.0.1:$($env:OSVA_CONSOLE_VITE_PORT)"
+if (-not $env:OSVA_AUTH_BASE_URL) {
+  $env:OSVA_AUTH_BASE_URL = $contributorWebOrigin
+}
+if (-not $env:OSVA_AUTH_TRUSTED_ORIGINS) {
+  $env:OSVA_AUTH_TRUSTED_ORIGINS = @(
+    $contributorWebOrigin,
+    $contributorConsoleOrigin,
+    $contributorViteOrigin
+  ) -join ","
+} else {
+  $mergedTrustedOrigins = [System.Collections.Generic.HashSet[string]]::new(
+    [StringComparer]::Ordinal
+  )
+  foreach ($required in @(
+      $contributorWebOrigin,
+      $contributorConsoleOrigin,
+      $contributorViteOrigin
+    )) {
+    [void]$mergedTrustedOrigins.Add($required)
+  }
+  foreach ($segment in $env:OSVA_AUTH_TRUSTED_ORIGINS.Split(",")) {
+    $origin = $segment.Trim()
+    if ($origin.Length -gt 0) {
+      [void]$mergedTrustedOrigins.Add($origin)
+    }
+  }
+  $env:OSVA_AUTH_TRUSTED_ORIGINS = ($mergedTrustedOrigins | ForEach-Object { $_ }) -join ","
+}
+
 if (-not $env:OSVA_AUTH_SECRET -or $env:OSVA_AUTH_SECRET.Length -lt 32) {
   $authFile = Join-Path $RepoRoot ".osva\auth-secret.txt"
   if (Test-Path $authFile) {

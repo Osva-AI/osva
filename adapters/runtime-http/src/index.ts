@@ -59,7 +59,10 @@ export {
   type PinnedFetchInit,
   type PinnedRemoteHttpConnection,
 } from "@osva/outbound-network";
-export { ProcessEnvSecretResolver } from "./process-env-secret-resolver.js";
+export {
+  ProcessEnvSecretResolver,
+  applyHermeticExternalSecretGrants,
+} from "./process-env-secret-resolver.js";
 export {
   RemoteHttpRuntimeAdapter,
   type RemoteHttpRuntimeAdapterOptions,

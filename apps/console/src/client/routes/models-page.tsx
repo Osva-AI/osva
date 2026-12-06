@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { ModelSetupDialog } from "../components/models/model-setup-dialog";
@@ -22,19 +22,24 @@ import {
   useModelBindingReadinessQuery,
   useModelProfilesListQuery,
   useModelProviderConnectionsListQuery,
+  useModelResourceUsageQuery,
 } from "../hooks/use-models";
 import {
   buildProfileSetupResumeState,
-  buildSetupResumeState,
-  deriveModelsWorkspacePrimaryAction,
-  describeIncompleteProfilePrompt,
-  describePartialWorkspaceMessage,
   MODEL_PROVIDER_OPTIONS,
   resolveLatestProfileVersion,
   resolveProfileConfigurationStatus,
 } from "../lib/model-guided-setup";
+import {
+  formatLastVerifiedLabel,
+  resolveProfileOperationalStatusFromVersions,
+} from "../lib/model-operational-status";
 import { describeModelsWriteRoleRequirement } from "../lib/model-resource-presentation";
-import { roleCanWriteControlPlaneResources } from "../lib/permissions";
+import { describeModelUsage } from "../components/models/model-lifecycle-controls";
+import {
+  roleCanAdminControlPlaneResources,
+  roleCanWriteControlPlaneResources,
+} from "../lib/permissions";
 import { useWorkspaceQueryScope } from "../hooks/use-workspace-query-scope";
 
 export function ModelsPage() {
@@ -55,10 +60,17 @@ export function ModelsPage() {
   >();
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
+  const [lifecycleFilter, setLifecycleFilter] = useState<
+    "ACTIVE" | "ARCHIVED" | "ALL"
+  >("ACTIVE");
+  const usageQuery = useModelResourceUsageQuery();
 
   const canWrite =
     authQuery.data !== undefined &&
     roleCanWriteControlPlaneResources(authQuery.data.role);
+  const canAdmin =
+    authQuery.data !== undefined &&
+    roleCanAdminControlPlaneResources(authQuery.data.role);
 
   const workspaceReady = workspaceId !== undefined;
   const queriesLoading =
@@ -85,20 +97,13 @@ export function ModelsPage() {
     connections.length === 0 &&
     profiles.length === 0;
 
-  const primaryAction = useMemo(
-    () =>
-      deriveModelsWorkspacePrimaryAction({
-        connections,
-        connectionVersionsById: connectionVersionsMap,
-        profiles,
-        profileVersions,
-      }),
-    [connectionVersionsMap, connections, profileVersions, profiles],
-  );
-
   const filteredProfiles = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return profiles.filter((profile) => {
+      const lifecycleStatus = profile.status ?? "ACTIVE";
+      if (lifecycleFilter !== "ALL" && lifecycleStatus !== lifecycleFilter) {
+        return false;
+      }
       const latest = resolveLatestProfileVersion(
         profileVersions.find((p) => p.profileId === profile.id)?.versions ?? [],
       );
@@ -115,7 +120,7 @@ export function ModelsPage() {
         (latest?.model.toLowerCase().includes(needle) ?? false)
       );
     });
-  }, [profileVersions, profiles, providerFilter, search]);
+  }, [lifecycleFilter, profileVersions, profiles, providerFilter, search]);
 
   const profileListItems = useMemo(
     () =>
@@ -124,19 +129,93 @@ export function ModelsPage() {
           profileVersions.find((p) => p.profileId === profile.id)?.versions ??
           [];
         const latest = resolveLatestProfileVersion(versions);
-        const status = resolveProfileConfigurationStatus(versions);
+        const status = resolveProfileOperationalStatusFromVersions({
+          versions,
+          lifecycleStatus: profile.status ?? "ACTIVE",
+        });
+        const usage = usageQuery.data?.modelProfiles.find(
+          (entry) => entry.id === profile.id,
+        );
+        const usageKnown =
+          usageQuery.data?.complete === true && usage !== undefined;
         return {
           profileId: profile.id,
           name: profile.name,
           provider: latest?.provider,
           model: latest?.model,
           status,
+          lastVerifiedLabel: formatLastVerifiedLabel(latest?.verification),
           versionNumber: latest?.version,
           versionCount: versions.length,
+          lifecycleStatus: profile.status ?? "ACTIVE",
+          usageLabel: describeModelUsage(
+            usage,
+            usageQuery.data?.complete === true,
+            "agents",
+          ),
+          deletable:
+            usageKnown &&
+            usage.currentCount === 0 &&
+            usage.historicalCount === 0,
         };
       }),
-    [filteredProfiles, profileVersions],
+    [filteredProfiles, profileVersions, usageQuery.data],
   );
+
+  const connectionParam = searchParams.get("connection");
+  const profileParam = searchParams.get("profile");
+  useEffect(() => {
+    if (profileParam === null || profileParam.length === 0) {
+      return;
+    }
+    setSetupResume(buildProfileSetupResumeState(profileParam, "incomplete"));
+    setSetupOpen(true);
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("profile");
+        if (next.get("setup") === null) {
+          next.set("setup", "1");
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  }, [profileParam, setSearchParams]);
+
+  useEffect(() => {
+    if (connectionParam === null || connectionParam.length === 0) {
+      return;
+    }
+    const versions = connectionVersionsMap.get(connectionParam) ?? [];
+    if (versions.length === 0 && versionsOverviewQuery.isPending) {
+      return;
+    }
+    const latest = versions.reduce<(typeof versions)[number] | undefined>(
+      (best, version) =>
+        best === undefined || version.version > best.version ? version : best,
+      undefined,
+    );
+    setSetupResume({
+      connectionId: connectionParam,
+      connectionVersionId: latest?.id,
+      initialStep: latest === undefined ? "provider" : "model",
+    });
+    setSetupOpen(true);
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("connection");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [
+    connectionParam,
+    connectionVersionsMap,
+    setSearchParams,
+    versionsOverviewQuery.isPending,
+  ]);
 
   function openSetup(resume?: ModelSetupResumeState): void {
     setSetupResume(resume);
@@ -171,10 +250,6 @@ export function ModelsPage() {
     void versionsOverviewQuery.refetch();
   }
 
-  function handlePrimaryAction(): void {
-    openSetup(buildSetupResumeState(primaryAction));
-  }
-
   if (!workspaceReady) {
     return <LoadingBlock label="Select a workspace to manage models." />;
   }
@@ -186,7 +261,7 @@ export function ModelsPage() {
     >
       <PageHeader
         title="Models"
-        subtitle="Manage the AI models that power your agents."
+        subtitle="Choose and manage the AI models your agents use."
         actions={
           <>
             {canWrite && !isEmptyWorkspace ? (
@@ -277,29 +352,9 @@ export function ModelsPage() {
             <p className="muted">{describeModelsWriteRoleRequirement()}</p>
           )}
           <p className="models-onboarding-help muted">
-            <Link to="/models/connections">Provider connections</Link> explain
+            <Link to="/models/connections">AI providers</Link> explain
             credentials and endpoints.
           </p>
-        </section>
-      ) : null}
-
-      {!queriesLoading &&
-      !queriesErrored &&
-      !isEmptyWorkspace &&
-      canWrite &&
-      primaryAction.kind !== "add_model" ? (
-        <section className="models-partial-cta" role="status">
-          <p className="muted">
-            {primaryAction.kind === "complete_profile"
-              ? describeIncompleteProfilePrompt(
-                  profiles.find((p) => p.id === primaryAction.profileId)
-                    ?.name ?? "this profile",
-                )
-              : describePartialWorkspaceMessage(primaryAction)}
-          </p>
-          <Button type="button" variant="primary" onClick={handlePrimaryAction}>
-            {primaryAction.label}
-          </Button>
         </section>
       ) : null}
 
@@ -331,6 +386,8 @@ export function ModelsPage() {
             onSearchChange={setSearch}
             providerFilter={providerFilter}
             onProviderFilterChange={setProviderFilter}
+            lifecycleFilter={lifecycleFilter}
+            onLifecycleFilterChange={setLifecycleFilter}
             onRefresh={refreshAll}
             refreshing={
               profilesQuery.isFetching ||
@@ -345,21 +402,29 @@ export function ModelsPage() {
           ) : (
             <ModelsProfileList
               items={profileListItems}
+              canWrite={canWrite}
+              canAdmin={canAdmin}
               onCompleteSetup={(profileId) => {
-                const item = profileListItems.find(
-                  (entry) => entry.profileId === profileId,
-                );
+                const versions =
+                  profileVersions.find((p) => p.profileId === profileId)
+                    ?.versions ?? [];
                 openSetup(
                   buildProfileSetupResumeState(
                     profileId,
-                    item?.status ?? "incomplete",
+                    resolveProfileConfigurationStatus(versions),
                   ),
                 );
+              }}
+              onTestModel={(profileId) => {
+                openSetup({
+                  profileId,
+                  initialStep: "test",
+                });
               }}
             />
           )}
           <p className="muted models-v2-hint">
-            <Link to="/models/connections">Provider connections</Link> manage
+            <Link to="/models/connections">AI providers</Link> manage
             credentials and endpoints separately from models.
           </p>
         </section>

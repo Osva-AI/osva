@@ -17,6 +17,7 @@ import {
   evaluationJudgeTaskToRow,
 } from "../mappers/evaluation-judge-task-mapper.js";
 import { evaluationJudgeTasks } from "../schema/evaluation-judge-tasks.js";
+import { lockModelResourceReferences } from "./model-resource-locks.js";
 
 export class PostgresEvaluationJudgeTaskRepository implements EvaluationJudgeTaskRepository {
   constructor(private readonly database: Database) {}
@@ -24,15 +25,21 @@ export class PostgresEvaluationJudgeTaskRepository implements EvaluationJudgeTas
   async saveJudgeTaskIfAbsent(
     task: EvaluationJudgeTask,
   ): Promise<"created" | "existing"> {
-    await this.database.db
-      .insert(evaluationJudgeTasks)
-      .values(evaluationJudgeTaskToRow(task))
-      .onConflictDoNothing({
-        target: [
-          evaluationJudgeTasks.evaluationRunId,
-          evaluationJudgeTasks.evaluationCaseId,
-        ],
+    await this.database.db.transaction(async (tx) => {
+      await lockModelResourceReferences(tx, {
+        workspaceId: task.workspaceId,
+        documents: [JSON.stringify(task.snapshot)],
       });
+      await tx
+        .insert(evaluationJudgeTasks)
+        .values(evaluationJudgeTaskToRow(task))
+        .onConflictDoNothing({
+          target: [
+            evaluationJudgeTasks.evaluationRunId,
+            evaluationJudgeTasks.evaluationCaseId,
+          ],
+        });
+    });
 
     const stored = await this.findJudgeTaskByRunAndCase(
       task.evaluationRunId,

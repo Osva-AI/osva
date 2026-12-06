@@ -13,6 +13,7 @@ Supported upgrade path for self-hosted Compose and Kubernetes deployments.
 | Checkpoint & Resume V1 (this branch / upcoming release) | Schema carries **append-only** migrations after **`0030`** | Head **`0031_agent_checkpoint_resume_slice`** (`run_checkpoints`, `run_operation_journal`, `runs.recovery_metadata`, `INTERRUPTED` status); see below |
 | **`1.1.0-rc.4`** published artifacts | **`1.1.0`** stable | **Drop-in** image/npm/PyPI version bump when all aligned packages move together; schema already at **`0030`** |
 | Published platform **`1.1.1`** (schema **`0030`**) | **`1.2.0`** | Apply append-only migrations **`0031`–`0045`** (checkpoint/resume through inference budget); see § below |
+| Schema at **`0045`** | Managed credentials / model lifecycle line | Through **`0049_model_connectivity_verification`** (`0046`–`0049`; see § below) |
 
 See [`../release/COMPATIBILITY.md`](../release/COMPATIBILITY.md) and [`CHANGELOG.md`](../../CHANGELOG.md).
 
@@ -132,6 +133,27 @@ Introduced for **opt-in** Declarative **checkpoint resume**. Adds:
 2. Run `pnpm db:migrations:integrity` — journal head should include **`0031_agent_checkpoint_resume_slice`**; `schema integrity` should report **`applied_and_matches`**.
 3. **Forward-only:** Downgrading to a build that predates **`0031`** after this migration is applied is unsupported (checkpoint rows reference `run_attempts`).
 
+### Migrations `0046`–`0049` (managed credentials, security closure, model lifecycle, connectivity verification)
+
+Append-only migrations after **`0045`**. They extend model provider operations; they do not remove Runs, workflow data, or API keys.
+
+| Migration | Operator note |
+| --- | --- |
+| **`0046_managed_credentials`** | Workspace-scoped **`managed_credentials`** and immutable **`managed_credential_versions`** (AES-256-GCM ciphertext in PostgreSQL). Requires **`OSVA_CREDENTIAL_MASTER_KEY_FILE`** or **`OSVA_CREDENTIAL_MASTER_KEY`** on **web** and **worker** (same bytes, same **`OSVA_CREDENTIAL_KEY_ID`**) before create/rotate/resolve. Unset key: processes start; managed APIs fail closed. See [`../deployment/CONFIGURATION.md`](../deployment/CONFIGURATION.md) and [ADR-014](../adr/ADR-014-managed-credential-encryption.md). |
+| **`0047_credential_security_closure`** | Per-version **`status`** / **`revoked_at`**, and **`approved_custom_endpoint`** on credential versions. Custom base URLs need connection-version **`authorizeCredentialUse`** plus a credential version that names the approved destination. Version revoke via **`POST /v1/managed-credentials/:id/versions/:versionId/revoke`** (audited; plaintext never logged). External env secrets: default-deny without **`OSVA_EXTERNAL_SECRET_GRANTS`**; optional **`OSVA_EXTERNAL_SECRET_LEGACY_UNSCOPED=true`** only during migration ([`SECRET_RESOLVER_CONTRACT.md`](../contracts/SECRET_RESOLVER_CONTRACT.md)). |
+| **`0048_model_resource_lifecycle`** | **`ACTIVE` / `ARCHIVED`** on **`model_profiles`** and **`model_provider_connections`**. Archive hides resources from new configuration; restore does not bypass credential or authorization checks. Permanent delete remains dependency-gated and does not revoke managed credentials ([`MODEL_PROVIDER_CAPABILITY_MATRIX.md`](../architecture/MODEL_PROVIDER_CAPABILITY_MATRIX.md)). |
+| **`0049_model_connectivity_verification`** | Durable verification rows for connection versions and model profile versions (**`TESTING` / `READY` / `FAILED`**). Console **Test connection** / model test persist outcome for later UI and APIs; verification is binding-scoped (connection version, credential version, model). |
+
+**Operator steps after `0046`–`0049`:**
+
+1. **Backup PostgreSQL** and the **credential master key** outside the database ([`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md)). Losing or replacing the key without the original bytes makes existing ciphertext unrecoverable; rotating **`OSVA_CREDENTIAL_KEY_ID`** to new bytes without a deliberate re-encryption plan has the same effect.
+2. Run migrate before rolling **web** and **worker** (managed credential APIs and connectivity tests run on the control plane; resolution runs on worker model paths).
+3. Run `pnpm db:migrations:status` and `pnpm db:migrations:integrity` — journal head should include **`0049_model_connectivity_verification`**.
+4. **Provision master key** on Compose (`deploy/compose/.env` **`OSVA_CREDENTIAL_MASTER_KEY`** or mount a file and set **`OSVA_CREDENTIAL_MASTER_KEY_FILE`** in both services) or Helm (`existingSecret` / `secretEnv`; never commit values). Web and worker must agree.
+5. **Migrate environment-backed provider keys:** add explicit **`OSVA_EXTERNAL_SECRET_GRANTS`** per workspace (and tighten **`OSVA_EXTERNAL_SECRET_ALLOWLIST`** if needed), or move keys into Console managed credentials. Turn off **`OSVA_EXTERNAL_SECRET_LEGACY_UNSCOPED`** once grants are in place.
+6. **Custom endpoints:** publish a new connection version with **`authorizeCredentialUse`**; rotate managed credentials to bind **`approved_custom_endpoint`** if not already set.
+7. **Forward-only:** Downgrading to a build that predates **`0046`** after these migrations are applied is unsupported.
+
 ## Runtime behavior changes (1.1.x)
 
 - Execution leases and fencing on RunAttempt; heartbeats renew leases in PostgreSQL time.
@@ -165,7 +187,7 @@ osva platform upgrade --to 1.1.1 --backup-confirmed --yes
 
 **From platform `1.1.0` → `1.1.1` (M16):** no new SQL migrations; the CLI replaces the compose template to add Console and installation-status services. Requires npm **`@osva-ai/cli@1.1.2`** (or newer 1.1.x distribution) with bundled catalog paths.
 
-**From platform `1.1.1` → `1.2.0`:** SQL migrations required through **`0045_inference_budget_recovery`**. Requires npm **`@osva-ai/cli@1.2.0`** (or newer **`1.2.x`** distribution) with bundled upgrade catalog. Run migrate before rolling **web**, **worker**, and **workflow-orchestrator**. Take a PostgreSQL backup; use **`--backup-confirmed`** on upgrade.
+**From platform `1.1.1` → `1.2.0`:** SQL migrations required through **`0045_inference_budget_recovery`** (and through **`0049`** on builds that ship managed credentials — verify head with `pnpm db:migrations:status`). Requires npm **`@osva-ai/cli@1.2.0`** (or newer **`1.2.x`** distribution) with bundled upgrade catalog. Run migrate before rolling **web**, **worker**, and **workflow-orchestrator**. Take a PostgreSQL backup; use **`--backup-confirmed`** on upgrade. When managed credentials are in use, back up **`OSVA_CREDENTIAL_MASTER_KEY_*`** separately from PostgreSQL.
 
 ```bash
 osva platform upgrade --to 1.2.0 --dry-run

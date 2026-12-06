@@ -5,6 +5,8 @@ import type {
   SecretReference,
 } from "@osva-ai/contracts";
 import {
+  MANAGED_SECRET_REFERENCE_KEY,
+  SECRET_REFERENCE_SOURCES,
   isAllowedRemoteRuntimeEndpoint,
   isAnthropicProviderWorkspaceId,
 } from "@osva-ai/contracts";
@@ -114,12 +116,60 @@ function validateEndpoint(
     ...(endpoint.allowPrivateNetworks === undefined
       ? {}
       : { allowPrivateNetworks: endpoint.allowPrivateNetworks }),
+    ...(endpoint.authorizeCredentialUse === undefined
+      ? {}
+      : { authorizeCredentialUse: endpoint.authorizeCredentialUse === true }),
     ...(anthropicWorkspaceId === undefined ? {} : { anthropicWorkspaceId }),
   });
 }
 
 function validateCredentialRef(reference: SecretReference): SecretReference {
+  const key = requireNonEmptyString(reference.key, "SecretReference.key");
+  if (key.length > 128) {
+    throw new DomainInvariantError(
+      "SecretReference.key must be at most 128 characters.",
+    );
+  }
+
+  if (reference.source === SECRET_REFERENCE_SOURCES.MANAGED) {
+    if (key !== MANAGED_SECRET_REFERENCE_KEY) {
+      throw new DomainInvariantError(
+        "Managed SecretReference.key must use the managed marker.",
+      );
+    }
+    return deepFreeze({
+      key,
+      source: SECRET_REFERENCE_SOURCES.MANAGED,
+      credentialId: requireNonEmptyString(
+        reference.credentialId ?? "",
+        "SecretReference.credentialId",
+      ),
+      credentialVersionId: requireNonEmptyString(
+        reference.credentialVersionId ?? "",
+        "SecretReference.credentialVersionId",
+      ),
+    });
+  }
+
+  if (
+    reference.source !== undefined &&
+    reference.source !== SECRET_REFERENCE_SOURCES.ENVIRONMENT
+  ) {
+    throw new DomainInvariantError("SecretReference.source is invalid.");
+  }
+  if (
+    reference.credentialId !== undefined ||
+    reference.credentialVersionId !== undefined
+  ) {
+    throw new DomainInvariantError(
+      "Environment SecretReference cannot include managed credential identifiers.",
+    );
+  }
+
   return deepFreeze({
-    key: requireNonEmptyString(reference.key, "SecretReference.key"),
+    key,
+    ...(reference.source === SECRET_REFERENCE_SOURCES.ENVIRONMENT
+      ? { source: SECRET_REFERENCE_SOURCES.ENVIRONMENT }
+      : {}),
   });
 }

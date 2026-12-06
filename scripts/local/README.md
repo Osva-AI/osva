@@ -15,7 +15,7 @@ Do not combine an override port mapping with a conflicting `OSVA_POSTGRES_HOST_P
 
 | Script | Purpose |
 | --- | --- |
-| `load-contributor-env.ps1` | Export core contributor env vars; reads gitignored `.osva/*` secrets without printing them |
+| `load-contributor-env.ps1` | Export core contributor env vars; provisions gitignored `.osva/credential-master.key` when managed credentials are enabled; reads other `.osva/*` secrets without printing them |
 | `start-contributor-stack.ps1` | Start web, worker, scheduler, workflow-orchestrator with logs under `.osva/logs/` |
 | `stop-contributor-stack.ps1` | Stop only processes recorded in `.osva/stack.pids.json` with identity checks |
 | `run-contributor-service.ps1` | Single-service launcher (`-File`); loads env without secrets on the command line |

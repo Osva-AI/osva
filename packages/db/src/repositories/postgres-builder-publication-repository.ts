@@ -27,6 +27,10 @@ import {
   POSTGRES_UNIQUE_VIOLATION,
 } from "../postgres-errors.js";
 import { agentVersions } from "../schema/agent-versions.js";
+import {
+  lockModelResourceReferences,
+  modelProfileVersionIdsFromManifest,
+} from "./model-resource-locks.js";
 import { agents } from "../schema/agents.js";
 import { builderPublications } from "../schema/builder-publications.js";
 import { securityAuditEvents } from "../schema/security-audit-events.js";
@@ -148,6 +152,20 @@ export class PostgresBuilderPublicationRepository implements BuilderPublicationR
           await tx.insert(agents).values(agentToRow(agent));
         }
         await input.testHooks?.afterNewAgentsPersisted?.();
+
+        const modelProfileVersionIds = input.newAgentVersions.flatMap(
+          (version) => modelProfileVersionIdsFromManifest(version.manifest),
+        );
+        await lockModelResourceReferences(tx, {
+          workspaceId: input.publication.workspaceId,
+          modelProfileVersionIds,
+          documents: [
+            JSON.stringify(input.workflowVersion.definition),
+            JSON.stringify(publicationRow.receipt),
+          ],
+          rejectMissingModelProfileVersions: modelProfileVersionIds.length > 0,
+          rejectArchivedProfiles: modelProfileVersionIds.length > 0,
+        });
 
         for (const version of input.newAgentVersions) {
           await tx.insert(agentVersions).values(agentVersionToRow(version));

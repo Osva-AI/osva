@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@osva/adapters-auth": "workspace:*",
+    "@osva/adapters-credential-crypto": "workspace:*",
     "@osva/adapters-artifact-storage": "workspace:*",
     "@osva/adapters-bullmq": "workspace:*",
     "@osva/adapters-embedding-openai-compatible": "workspace:*",

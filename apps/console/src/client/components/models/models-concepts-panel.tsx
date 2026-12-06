@@ -5,16 +5,16 @@ export function ModelsConceptsPanel() {
         How AI models work in OSVA
       </summary>
       <p className="muted models-v2-concepts-lead">
-        Provider connections store how OSVA reaches an AI service. Models store
-        the model identifier and which connection configuration to use. Agent
-        Studio binds a specific model configuration version when you publish.
+        An AI provider gives OSVA access to an AI account. A model configuration
+        selects one model from that account. One provider, such as OpenAI
+        Production, can support a customer support model and a research model.
       </p>
       <div className="models-v2-concepts-grid">
         <article className="models-v2-concept-card">
-          <p className="models-v2-concept-title">Provider connections</p>
+          <p className="models-v2-concept-title">AI providers</p>
           <p className="muted">
-            Workspace-owned endpoints and secret references. Credentials are
-            never shown after save.
+            Account access for a provider. API keys are encrypted and are not
+            shown again after you save them.
           </p>
         </article>
         <article className="models-v2-concept-card">

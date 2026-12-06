@@ -8,11 +8,17 @@ import { MODEL_PROVIDER_OPTIONS } from "../../lib/model-guided-setup";
 export function ModelsListToolbar(props: {
   readonly search: string;
   readonly onSearchChange: (value: string) => void;
+  readonly searchPlaceholder?: string;
+  readonly searchLabel?: string;
   readonly providerFilter: string;
   readonly onProviderFilterChange: (value: string) => void;
   readonly onRefresh: () => void;
   readonly refreshing?: boolean;
   readonly showProviderFilter?: boolean;
+  readonly lifecycleFilter?: "ACTIVE" | "ARCHIVED" | "ALL";
+  readonly onLifecycleFilterChange?: (
+    value: "ACTIVE" | "ARCHIVED" | "ALL",
+  ) => void;
 }) {
   return (
     <div
@@ -22,12 +28,14 @@ export function ModelsListToolbar(props: {
     >
       <label className="models-list-toolbar-search">
         <ModelsIconSearch className="models-list-toolbar-icon" />
-        <span className="visually-hidden">Search models</span>
+        <span className="visually-hidden">
+          {props.searchLabel ?? "Search models"}
+        </span>
         <input
           type="search"
           className="ui-control"
           value={props.search}
-          placeholder="Search models"
+          placeholder={props.searchPlaceholder ?? "Search models"}
           onChange={(event) => props.onSearchChange(event.target.value)}
         />
       </label>
@@ -48,6 +56,25 @@ export function ModelsListToolbar(props: {
                 {option.label}
               </option>
             ))}
+          </select>
+        </label>
+      ) : null}
+      {props.onLifecycleFilterChange !== undefined ? (
+        <label className="models-list-toolbar-select">
+          <span className="visually-hidden">Filter by lifecycle</span>
+          <select
+            id="models-lifecycle-filter"
+            className="ui-control"
+            value={props.lifecycleFilter ?? "ACTIVE"}
+            onChange={(event) =>
+              props.onLifecycleFilterChange?.(
+                event.target.value as "ACTIVE" | "ARCHIVED" | "ALL",
+              )
+            }
+          >
+            <option value="ACTIVE">Active</option>
+            <option value="ARCHIVED">Archived</option>
+            <option value="ALL">All</option>
           </select>
         </label>
       ) : null}

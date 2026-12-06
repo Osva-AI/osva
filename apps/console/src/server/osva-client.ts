@@ -109,6 +109,23 @@ export interface ConsoleOsvaClient {
     modelProfileId: string,
     body: unknown,
   ): Promise<ConsoleUpstreamResponse<unknown>>;
+  updateModelProfile(
+    modelProfileId: string,
+    body: unknown,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  archiveModelProfile(
+    modelProfileId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  restoreModelProfile(
+    modelProfileId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  deleteModelProfile(
+    modelProfileId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  getModelProfileDependencies(
+    modelProfileId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  getModelResourceUsage(): Promise<ConsoleUpstreamResponse<unknown>>;
   listInferenceBudgetPolicies(): Promise<ConsoleUpstreamResponse<unknown>>;
   createInferenceBudgetPolicy(
     body: unknown,
@@ -151,6 +168,51 @@ export interface ConsoleOsvaClient {
     connectionId: string,
     connectionVersionId: string,
     body?: unknown,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  listProviderModels(
+    connectionId: string,
+    connectionVersionId: string,
+    refresh?: boolean,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  updateModelProviderConnection(
+    connectionId: string,
+    body: unknown,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  archiveModelProviderConnection(
+    connectionId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  restoreModelProviderConnection(
+    connectionId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  deleteModelProviderConnection(
+    connectionId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  getModelProviderConnectionDependencies(
+    connectionId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  listManagedCredentials(): Promise<ConsoleUpstreamResponse<unknown>>;
+  getManagedCredential(
+    credentialId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  createManagedCredential(
+    body: unknown,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  rotateManagedCredential(
+    credentialId: string,
+    body: unknown,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  disableManagedCredential(
+    credentialId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  revokeManagedCredential(
+    credentialId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  revokeManagedCredentialVersion(
+    credentialId: string,
+    credentialVersionId: string,
+  ): Promise<ConsoleUpstreamResponse<unknown>>;
+  enableManagedCredential(
+    credentialId: string,
   ): Promise<ConsoleUpstreamResponse<unknown>>;
   listTools(): Promise<ConsoleUpstreamResponse<unknown>>;
   getTool(toolId: ToolId): Promise<ConsoleUpstreamResponse<unknown>>;
@@ -573,6 +635,37 @@ export function createConsoleOsvaClient(
         path: `/v1/model-profiles/${encodeURIComponent(modelProfileId)}/versions`,
         body,
       }),
+    updateModelProfile: (modelProfileId, body) =>
+      http.requestWithMeta({
+        method: "PATCH",
+        path: `/v1/model-profiles/${encodeURIComponent(modelProfileId)}`,
+        body,
+      }),
+    archiveModelProfile: (modelProfileId) =>
+      http.requestWithMeta({
+        method: "POST",
+        path: `/v1/model-profiles/${encodeURIComponent(modelProfileId)}/archive`,
+      }),
+    restoreModelProfile: (modelProfileId) =>
+      http.requestWithMeta({
+        method: "POST",
+        path: `/v1/model-profiles/${encodeURIComponent(modelProfileId)}/restore`,
+      }),
+    deleteModelProfile: (modelProfileId) =>
+      http.requestWithMeta({
+        method: "DELETE",
+        path: `/v1/model-profiles/${encodeURIComponent(modelProfileId)}`,
+      }),
+    getModelProfileDependencies: (modelProfileId) =>
+      http.requestWithMeta({
+        method: "GET",
+        path: `/v1/model-profiles/${encodeURIComponent(modelProfileId)}/dependencies`,
+      }),
+    getModelResourceUsage: () =>
+      http.requestWithMeta({
+        method: "GET",
+        path: "/v1/model-resource-dependencies",
+      }),
     listInferenceBudgetPolicies: () =>
       http.requestWithMeta({
         method: "GET",
@@ -661,6 +754,83 @@ export function createConsoleOsvaClient(
         method: "POST",
         path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}/versions/${encodeURIComponent(connectionVersionId)}/test`,
         body,
+      }),
+    listProviderModels: (connectionId, connectionVersionId, refresh) =>
+      http.requestWithMeta({
+        method: "GET",
+        path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}/versions/${encodeURIComponent(connectionVersionId)}/models${refresh === true ? "?refresh=true" : ""}`,
+      }),
+    updateModelProviderConnection: (connectionId, body) =>
+      http.requestWithMeta({
+        method: "PATCH",
+        path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}`,
+        body,
+      }),
+    archiveModelProviderConnection: (connectionId) =>
+      http.requestWithMeta({
+        method: "POST",
+        path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}/archive`,
+      }),
+    restoreModelProviderConnection: (connectionId) =>
+      http.requestWithMeta({
+        method: "POST",
+        path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}/restore`,
+      }),
+    deleteModelProviderConnection: (connectionId) =>
+      http.requestWithMeta({
+        method: "DELETE",
+        path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}`,
+      }),
+    getModelProviderConnectionDependencies: (connectionId) =>
+      http.requestWithMeta({
+        method: "GET",
+        path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}/dependencies`,
+      }),
+    listManagedCredentials: () =>
+      http.requestWithMeta({
+        method: "GET",
+        path: "/v1/managed-credentials",
+      }),
+    getManagedCredential: (credentialId) =>
+      http.requestWithMeta({
+        method: "GET",
+        path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}`,
+      }),
+    createManagedCredential: (body) =>
+      http.requestWithMeta({
+        method: "POST",
+        path: "/v1/managed-credentials",
+        body,
+      }),
+    rotateManagedCredential: (credentialId, body) =>
+      http.requestWithMeta({
+        method: "POST",
+        path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}/versions`,
+        body,
+      }),
+    disableManagedCredential: (credentialId) =>
+      http.requestWithMeta({
+        method: "POST",
+        path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}/disable`,
+        body: {},
+      }),
+    revokeManagedCredential: (credentialId) =>
+      http.requestWithMeta({
+        method: "POST",
+        path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}/revoke`,
+        body: {},
+      }),
+    revokeManagedCredentialVersion: (credentialId, credentialVersionId) =>
+      http.requestWithMeta({
+        method: "POST",
+        path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}/versions/${encodeURIComponent(credentialVersionId)}/revoke`,
+        body: {},
+      }),
+    enableManagedCredential: (credentialId) =>
+      http.requestWithMeta({
+        method: "POST",
+        path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}/enable`,
+        body: {},
       }),
     listTools: () =>
       http.requestWithMeta({

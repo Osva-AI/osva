@@ -153,11 +153,16 @@ export function ModelProfileVersionSelector(props: {
             }}
           >
             <option value="">Select profile…</option>
-            {(profilesQuery.data?.modelProfiles ?? []).map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {profile.name} ({profile.key})
-              </option>
-            ))}
+            {(profilesQuery.data?.modelProfiles ?? [])
+              .filter(
+                (profile) =>
+                  profile.status !== "ARCHIVED" || profile.id === profileId,
+              )
+              .map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.name} ({profile.key})
+                </option>
+              ))}
           </select>
         </div>
         <div className="field">

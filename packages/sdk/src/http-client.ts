@@ -16,7 +16,7 @@ export interface OsvaHttpClientOptions {
 }
 
 export interface RequestOptions {
-  readonly method: "GET" | "POST" | "PATCH";
+  readonly method: "GET" | "POST" | "PATCH" | "DELETE";
   readonly path: string;
   readonly query?: Readonly<Record<string, string | undefined>>;
   readonly body?: unknown;

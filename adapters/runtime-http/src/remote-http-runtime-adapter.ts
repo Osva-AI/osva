@@ -156,7 +156,10 @@ export class RemoteHttpRuntimeAdapter implements RuntimeAdapter {
     const timeoutMs = runtime.timeoutMs ?? request.timeoutMs;
     let authorization: string | undefined;
     try {
-      authorization = await this.resolveAuthorization(runtime);
+      authorization = await this.resolveAuthorization(
+        runtime,
+        request.workspaceId,
+      );
     } catch {
       return executionFailure(
         RUNTIME_PROTOCOL_ERROR_CODES.PROTOCOL_FAILURE,
@@ -301,12 +304,16 @@ export class RemoteHttpRuntimeAdapter implements RuntimeAdapter {
 
   private async resolveAuthorization(
     runtime: RemoteHttpRuntime,
+    workspaceId: string,
   ): Promise<string | undefined> {
     if (runtime.authSecretRef === undefined) {
       return undefined;
     }
 
-    const secret = await this.secretResolver.resolve(runtime.authSecretRef);
+    const secret = await this.secretResolver.resolve(runtime.authSecretRef, {
+      workspaceId,
+      purpose: "RUNTIME",
+    });
     return `Bearer ${secret}`;
   }
 

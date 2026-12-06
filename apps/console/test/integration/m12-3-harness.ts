@@ -1,4 +1,9 @@
 import { randomUUID } from "node:crypto";
+
+/** Deterministic 32-byte test master key for managed-credential journeys in M12.3 stacks. */
+export const M12_3_CREDENTIAL_MASTER_KEY_B64 = Buffer.from(
+  "01234567890123456789012345678901",
+).toString("base64");
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -358,6 +363,8 @@ export async function startM12_3HumanConsoleStack(options: {
     OSVA_RATE_LIMIT_UNAUTH_PER_MINUTE: "100000",
     OSVA_RATE_LIMIT_AUTH_PER_MINUTE: "100000",
     OPENAI_API_KEY: SENTINEL_CREDENTIAL,
+    OSVA_CREDENTIAL_MASTER_KEY: M12_3_CREDENTIAL_MASTER_KEY_B64,
+    OSVA_CREDENTIAL_KEY_ID: "m12-3-test",
     ...liveStreamEnv,
     ...(fakeGemini !== undefined
       ? { GOOGLE_GEMINI_API_KEY: TEST_GEMINI_API_KEY }
@@ -384,6 +391,8 @@ export async function startM12_3HumanConsoleStack(options: {
       OSVA_TRUSTED_RUNTIME_ROOT: trustedRuntimeRoot,
       OSVA_MCP_CONNECTOR_ALLOW_PRIVATE_NETWORKS: "true",
       OPENAI_API_KEY: SENTINEL_CREDENTIAL,
+      OSVA_CREDENTIAL_MASTER_KEY: M12_3_CREDENTIAL_MASTER_KEY_B64,
+      OSVA_CREDENTIAL_KEY_ID: "m12-3-test",
       ...liveStreamEnv,
       ...(options.runLiveStreamTextVisible === true
         ? { OSVA_RUN_LIVE_STREAM_TEXT_VISIBLE: "true" }

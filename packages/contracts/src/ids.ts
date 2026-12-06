@@ -28,6 +28,8 @@ export type ModelProfileVersionId = OsvaId<"ModelProfileVersionId">;
 export type ModelProviderConnectionId = OsvaId<"ModelProviderConnectionId">;
 export type ModelProviderConnectionVersionId =
   OsvaId<"ModelProviderConnectionVersionId">;
+export type ManagedCredentialId = OsvaId<"ManagedCredentialId">;
+export type ManagedCredentialVersionId = OsvaId<"ManagedCredentialVersionId">;
 export type EvaluationId = OsvaId<"EvaluationId">;
 export type MemoryNamespaceId = OsvaId<"MemoryNamespaceId">;
 export type EvaluationSuiteId = OsvaId<"EvaluationSuiteId">;

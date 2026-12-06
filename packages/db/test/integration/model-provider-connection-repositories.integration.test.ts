@@ -84,6 +84,7 @@ describe("PostgreSQL model provider connection repository", () => {
       endpoint: {
         baseUrl: "http://127.0.0.1:8080/v1",
         allowPrivateNetworks: true,
+        authorizeCredentialUse: true,
       },
       credentialRef: { key: "OPENAI_API_KEY" },
       createdAt: NOW,
@@ -111,6 +112,7 @@ describe("PostgreSQL model provider connection repository", () => {
       endpoint: {
         baseUrl: "http://127.0.0.1:8080/v1",
         allowPrivateNetworks: true,
+        authorizeCredentialUse: true,
       },
       credentialRef: { key: "OPENAI_API_KEY" },
     });

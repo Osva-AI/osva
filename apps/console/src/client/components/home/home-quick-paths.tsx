@@ -20,7 +20,7 @@ export function HomeQuickPaths({ canWrite }: { readonly canWrite: boolean }) {
         />
         <QuickPath
           title="Configure a model"
-          description="Provider connections and model profiles."
+          description="AI providers and model configurations."
           to="/models"
           cta={canWrite ? "Open models" : "View models"}
         />

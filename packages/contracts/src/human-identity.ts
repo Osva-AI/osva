@@ -72,6 +72,23 @@ export const SECURITY_AUDIT_EVENT_TYPES = {
     "workspace.inference_cache_policy.upserted",
   WORKSPACE_INFERENCE_BUDGET_ACTIVATION_CHANGED:
     "workspace.inference_budget.activation_changed",
+  MANAGED_CREDENTIAL_CREATED: "managed_credential.created",
+  MANAGED_CREDENTIAL_VERSION_CREATED: "managed_credential.version_created",
+  MANAGED_CREDENTIAL_VERSION_REVOKED: "managed_credential.version_revoked",
+  MANAGED_CREDENTIAL_DISABLED: "managed_credential.disabled",
+  MANAGED_CREDENTIAL_REVOKED: "managed_credential.revoked",
+  MANAGED_CREDENTIAL_ENABLED: "managed_credential.enabled",
+  MANAGED_CREDENTIAL_AUTHORIZATION_DENIED:
+    "managed_credential.authorization_denied",
+  MANAGED_CREDENTIAL_RESOLUTION_DENIED: "managed_credential.resolution_denied",
+  MODEL_PROFILE_RENAMED: "model_profile.renamed",
+  MODEL_PROFILE_ARCHIVED: "model_profile.archived",
+  MODEL_PROFILE_RESTORED: "model_profile.restored",
+  MODEL_PROFILE_DELETED: "model_profile.deleted",
+  MODEL_PROVIDER_CONNECTION_RENAMED: "model_provider_connection.renamed",
+  MODEL_PROVIDER_CONNECTION_ARCHIVED: "model_provider_connection.archived",
+  MODEL_PROVIDER_CONNECTION_RESTORED: "model_provider_connection.restored",
+  MODEL_PROVIDER_CONNECTION_DELETED: "model_provider_connection.deleted",
 } as const;
 
 export type SecurityAuditEventType =

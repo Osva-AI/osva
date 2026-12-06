@@ -17,6 +17,7 @@
     "@osva-ai/runtime-protocol": "workspace:*",
     "@osva/adapters-artifact-storage": "workspace:*",
     "@osva/adapters-bullmq": "workspace:*",
+    "@osva/adapters-credential-crypto": "workspace:*",
     "@osva/adapters-embedding-openai-compatible": "workspace:*",
     "@osva/adapters-inference-cache-valkey": "workspace:*",
     "@osva/adapters-mcp-client": "workspace:*",

@@ -1,4 +1,5 @@
-import { pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { check, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 import { workspaces } from "./workspaces.js";
 
@@ -12,6 +13,11 @@ export const modelProviderConnections = pgTable(
     key: text("key").notNull(),
     name: text("name").notNull(),
     provider: text("provider").notNull(),
+    status: text("status").notNull().default("ACTIVE"),
+    archivedAt: timestamp("archived_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
     createdAt: timestamp("created_at", {
       withTimezone: true,
       mode: "date",
@@ -29,6 +35,10 @@ export const modelProviderConnections = pgTable(
     unique("model_provider_connections_workspace_id_id_unique").on(
       table.workspaceId,
       table.id,
+    ),
+    check(
+      "model_provider_connections_status_check",
+      sql`${table.status} in ('ACTIVE', 'ARCHIVED')`,
     ),
   ],
 );

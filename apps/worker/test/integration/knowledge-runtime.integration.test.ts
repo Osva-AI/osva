@@ -128,6 +128,8 @@ describe("knowledge runtime end-to-end", () => {
     const env = {
       OSVA_DATABASE_URL: postgres.connectionString,
       OSVA_VALKEY_URL: valkey.url,
+      OSVA_WEB_HOST: "127.0.0.1",
+      OSVA_WEB_PORT: "0",
       OSVA_TRUSTED_RUNTIME_ROOT: trustedRuntimeRoot,
       OSVA_ARTIFACT_FILESYSTEM_ROOT: artifactRoot,
       NODE_ENV: "test",

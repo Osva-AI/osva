@@ -13,7 +13,10 @@ import {
 } from "@osva/model-gateway";
 
 import { normalizeGeminiGenerateContentUsage } from "./gemini-usage.js";
-import { normalizeGeminiProviderBaseUrl } from "./gemini-api-base-url.js";
+import {
+  geminiApiKeyHeaders,
+  normalizeGeminiProviderBaseUrl,
+} from "./gemini-api-base-url.js";
 
 const DEFAULT_GEMINI_BASE_URL =
   "https://generativelanguage.googleapis.com/v1beta";
@@ -122,10 +125,13 @@ export class GeminiBatchProvider implements BatchInferenceProviderAdapter {
     body: unknown,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    const url = `${this.baseURL}${path}?key=${encodeURIComponent(this.apiKey)}`;
+    const url = `${this.baseURL}${path}`;
     const response = await this.fetchImpl(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...geminiApiKeyHeaders(this.apiKey),
+      },
       body: JSON.stringify(body),
       signal,
       ...(this.timeout !== undefined
@@ -139,9 +145,10 @@ export class GeminiBatchProvider implements BatchInferenceProviderAdapter {
   }
 
   private async getJson(path: string, signal?: AbortSignal): Promise<unknown> {
-    const url = `${this.baseURL}${path}?key=${encodeURIComponent(this.apiKey)}`;
+    const url = `${this.baseURL}${path}`;
     const response = await this.fetchImpl(url, {
       method: "GET",
+      headers: geminiApiKeyHeaders(this.apiKey),
       signal,
     });
     if (!response.ok) {

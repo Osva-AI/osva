@@ -161,6 +161,7 @@ describe.skipIf(!LIVE)("LiteLLM live proxy acceptance (L1–L10)", () => {
           endpoint: {
             baseUrl: proxyV1,
             allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
           },
           credentialRef: { key: "OPENAI_API_KEY" },
         },

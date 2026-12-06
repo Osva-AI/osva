@@ -198,6 +198,7 @@ export async function provisionM20_6OpenAiModelProfiles(
         endpoint: {
           baseUrl: stack.fakeOpenAI.origin,
           allowPrivateNetworks: true,
+          authorizeCredentialUse: true,
         },
         credentialRef: { key: "OPENAI_API_KEY" },
       },

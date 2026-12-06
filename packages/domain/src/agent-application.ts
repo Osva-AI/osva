@@ -14,6 +14,7 @@ import {
   InvalidKnowledgeBindingError,
   InvalidMemoryBindingError,
   InvalidModelBindingError,
+  ModelResourceArchivedError,
   InvalidToolBindingError,
   WorkspaceNotFoundError,
 } from "./errors.js";
@@ -332,6 +333,12 @@ async function assertModelBindings(
     if (profile === null || profile.workspaceId !== workspaceId) {
       throw new InvalidModelBindingError(
         `Model binding '${name}' does not belong to workspace '${workspaceId}'.`,
+      );
+    }
+
+    if (profile.status === "ARCHIVED") {
+      throw new ModelResourceArchivedError(
+        "Archived models cannot be selected for a new configuration.",
       );
     }
   }

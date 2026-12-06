@@ -71,6 +71,7 @@ describe("M12.3 cross-capability acceptance (Console BFF + real stack)", () => {
             endpoint: {
               baseUrl: stack.fakeOpenAI.origin,
               allowPrivateNetworks: true,
+              authorizeCredentialUse: true,
             },
             credentialRef: { key: "OPENAI_API_KEY" },
           },
@@ -358,6 +359,7 @@ describe("M12.3 cross-capability acceptance (Console BFF + real stack)", () => {
             endpoint: {
               baseUrl: stack.fakeOpenAI.origin,
               allowPrivateNetworks: true,
+              authorizeCredentialUse: true,
             },
             credentialRef: { key: "OPENAI_API_KEY" },
           },

@@ -26,7 +26,10 @@ import {
 
 import { normalizeGeminiGenerateContentUsage } from "./gemini-usage.js";
 
-import { normalizeGeminiProviderBaseUrl } from "./gemini-api-base-url.js";
+import {
+  geminiApiKeyHeaders,
+  normalizeGeminiProviderBaseUrl,
+} from "./gemini-api-base-url.js";
 import { projectJsonSchemaForGeminiResponseJsonSchema } from "./gemini-response-json-schema-projection.js";
 
 export const GEMINI_PROVIDER = "google-gemini" as const;
@@ -91,7 +94,7 @@ export class GeminiProviderAdapter implements ModelProviderAdapter {
       );
     }
 
-    const url = `${this.baseURL}/models/${encodeURIComponent(request.model)}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
+    const url = `${this.baseURL}/models/${encodeURIComponent(request.model)}:generateContent`;
 
     let requestBody: string;
     try {
@@ -116,6 +119,7 @@ export class GeminiProviderAdapter implements ModelProviderAdapter {
           method: "POST",
           headers: {
             "content-type": "application/json",
+            ...geminiApiKeyHeaders(this.apiKey),
           },
           body: requestBody,
         },
@@ -704,7 +708,7 @@ async function* iterateGeminiCompletionStream(
   let yielded = false;
   const body = toGeminiGenerateContentBody(request);
   const requestBody = JSON.stringify(body);
-  const url = `${config.baseURL}/models/${encodeURIComponent(request.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(config.apiKey)}`;
+  const url = `${config.baseURL}/models/${encodeURIComponent(request.model)}:streamGenerateContent?alt=sse`;
 
   try {
     const { response } = await fetchWithSignal(
@@ -712,7 +716,10 @@ async function* iterateGeminiCompletionStream(
       url,
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          ...geminiApiKeyHeaders(config.apiKey),
+        },
         body: requestBody,
       },
       request.signal,

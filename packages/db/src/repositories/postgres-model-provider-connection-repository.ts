@@ -9,6 +9,7 @@ import {
   ModelProviderConnection,
   ModelProviderConnectionNotFoundError,
   ModelProviderConnectionVersion,
+  ModelResourceArchivedError,
   type AppendModelProviderConnectionVersionInput,
   type ModelProviderConnectionMetadataUpdate,
   type ModelProviderConnectionRepository,
@@ -33,6 +34,7 @@ import {
 } from "../postgres-errors.js";
 import { modelProviderConnectionVersions } from "../schema/model-provider-connection-versions.js";
 import { modelProviderConnections } from "../schema/model-provider-connections.js";
+import { lockModelResourceReferences } from "./model-resource-locks.js";
 
 export class PostgresModelProviderConnectionRepository implements ModelProviderConnectionRepository {
   constructor(private readonly database: Database) {}
@@ -51,6 +53,8 @@ export class PostgresModelProviderConnectionRepository implements ModelProviderC
             key: row.key,
             name: row.name,
             provider: row.provider,
+            status: row.status,
+            archivedAt: row.archivedAt,
             createdAt: row.createdAt,
             updatedAt: row.updatedAt,
           },
@@ -207,6 +211,18 @@ export class PostgresModelProviderConnectionRepository implements ModelProviderC
       if (connectionRow === undefined) {
         throw new ModelProviderConnectionNotFoundError(input.connectionId);
       }
+
+      if (connectionRow.status === "ARCHIVED") {
+        throw new ModelResourceArchivedError(
+          "Archived provider connections cannot receive a new configuration.",
+        );
+      }
+
+      await lockModelResourceReferences(tx, {
+        workspaceId: connectionRow.workspaceId,
+        connectionIds: [connectionRow.id],
+        rejectArchivedConnections: true,
+      });
 
       const [aggregate] = await tx
         .select({ maxVersion: max(modelProviderConnectionVersions.version) })

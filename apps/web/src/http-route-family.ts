@@ -16,6 +16,7 @@ const V1_ROUTE_PREFIXES: readonly {
   { prefix: "/v1/api-keys", family: "v1.api_keys" },
   { prefix: "/v1/agents", family: "v1.agents" },
   { prefix: "/v1/model-profiles", family: "v1.model_profiles" },
+  { prefix: "/v1/managed-credentials", family: "v1.managed_credentials" },
   { prefix: "/v1/connectors", family: "v1.connectors" },
   { prefix: "/v1/memory", family: "v1.memory" },
   { prefix: "/v1/artifacts", family: "v1.artifacts" },

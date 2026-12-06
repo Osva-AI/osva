@@ -154,6 +154,7 @@ describe("B5.6A REMOTE_HTTP inference budget", () => {
               ? fakeOrigin
               : `${fakeOrigin}/v1`,
             allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
           },
           credentialRef: { key: "OPENAI_API_KEY" },
         },

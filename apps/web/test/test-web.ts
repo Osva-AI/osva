@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
+import { AesGcmCredentialEncryptor } from "@osva/adapters-credential-crypto";
 import type {
   SecretResolver,
   WorkflowEventId,
   WorkspaceId,
 } from "@osva-ai/contracts";
+import {
+  EXTERNAL_SECRET_GRANTS_ENV,
+  HERMETIC_VITEST_EXTERNAL_SECRET_GRANTS_JSON,
+  loadExternalSecretAuthorization,
+} from "@osva-ai/contracts/external-secret-policy";
 import {
   createArtifactBlobStore,
   loadArtifactStorageConfig,
@@ -16,6 +22,7 @@ import {
   MemoryJobQueue,
   MemoryModelProfileRepository,
   MemoryModelProviderConnectionRepository,
+  MemoryManagedCredentialRepository,
   MemorySecretResolver,
   MemoryToolRepository,
   MemoryRunRepository,
@@ -51,6 +58,7 @@ import {
   createMemoryApplication,
   createModelProfileApplication,
   createModelProviderConnectionApplication,
+  ManagedCredentialApplication,
   createRunApplication,
   createRunRecoveryApplication,
   createRunObservabilityApplication,
@@ -344,6 +352,22 @@ export async function createTestWebApplication(options?: {
   let inferenceRoutingPolicyVersionIdCounter = 0;
   let inferenceBudgetPolicyIdCounter = 0;
   let inferenceBudgetPolicyVersionIdCounter = 0;
+  const managedCredentialRepository = new MemoryManagedCredentialRepository();
+  const managedCredentials = new ManagedCredentialApplication({
+    credentials: managedCredentialRepository,
+    encryptor: new AesGcmCredentialEncryptor({
+      keyId: "test-1",
+      key: Buffer.alloc(32, 7),
+    }),
+    securityAuditEvents: {
+      async append() {},
+      async listForWorkspace() {
+        return [];
+      },
+    },
+    clock,
+    ids,
+  });
 
   const server = createWebApplication({
     readinessCheck: options?.readinessCheck ?? (async () => true),
@@ -376,7 +400,13 @@ export async function createTestWebApplication(options?: {
       },
       clock,
       ids,
+      managedCredentials: managedCredentialRepository,
+      externalSecretAuthorization: loadExternalSecretAuthorization({
+        [EXTERNAL_SECRET_GRANTS_ENV]:
+          HERMETIC_VITEST_EXTERNAL_SECRET_GRANTS_JSON,
+      }),
     }),
+    managedCredentials,
     tools: createToolApplication({
       tools,
       workspaces,

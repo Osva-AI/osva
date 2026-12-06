@@ -33,6 +33,24 @@ Adapters: `@osva/adapters-model-openai`, `@osva/adapters-model-anthropic`, `@osv
 
 Internal provenance lives on `ProviderGenerateTextResult.invocation` and is **not** part of the public `GenerateTextResult` contract (F0.1+).
 
+## Model catalog discovery
+
+`GET /v1/model-provider-connections/:connectionId/versions/:connectionVersionId/models` lists models for one saved connection version. The required permission is workspace **READ**. Connectivity tests remain **EXECUTE** and are a separate inference check.
+
+Discovery resolves the connection's credential with purpose `MODEL_PROVIDER_DISCOVERY`. External secret grants still use purpose `MODEL_PROVIDER`, so a model-provider grant covers catalog listing and a connector or runtime grant does not. The browser receives model identifiers and display names only.
+
+A catalog entry does not mean the account can execute that model. OpenAI's list has no capability metadata. Anthropic display names are shown when the list includes them. Gemini `generateContent` in `supportedGenerationMethods` is the only capability OSVA reports, as `generate_text`. Custom gateways that do not implement a compatible list return `provider_model_discovery_catalog_unsupported` so the operator can enter a model identifier manually.
+
+## Model and connection lifecycle
+
+Display names can be renamed without changing immutable model or connection versions. Archive hides a model or provider connection from new agent bindings and new configuration versions. Archive does not revoke a managed API key and does not change an already published agent version. Restore makes the resource selectable again and still requires the current credential, authorization, and provider checks on later use.
+
+Permanent deletion is an administrator action. It is allowed only when no current or historical dependency still needs the resource: agent versions, workflow and builder JSON, evaluation cases, inference routing policies, runs, run steps, batch jobs, inference budget reservations, routing decisions, evaluation records, and model versions that reference a provider connection version. Workflow, builder, evaluation, and routing matches look for a quoted version id inside stored JSON, so an unrelated quoted string equal to a version id can also block deletion. A dependency check can succeed and a later delete can still be rejected if a new reference appears. Deletion does not remove agents, workflows, runs, or audit records, and it does not delete or revoke the managed credential.
+
+## Persistent connectivity verification
+
+Migration **`0049`** stores the last connectivity attempt per **model provider connection version** and per **model profile version** (`TESTING`, `READY`, `FAILED`). Console **Test connection** and model test flows update these rows; the UI can show the latest outcome without re-running a provider call on every page load. Rows are scoped to the immutable version ids and credential binding used at test time. A later credential rotation or new connection version does not retroactively rewrite an older verification row; run test again on the current version when bindings change.
+
 ## Related docs
 
 - [Model call flow](./flows/model-call.md)

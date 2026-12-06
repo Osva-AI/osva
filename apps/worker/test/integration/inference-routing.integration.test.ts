@@ -242,6 +242,7 @@ describe("inference routing worker acceptance", () => {
           endpoint: {
             baseUrl: `${fakeOrigin}/v1`,
             allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
           },
           credentialRef: { key: "OPENAI_API_KEY" },
         },
@@ -497,7 +498,11 @@ describe("inference routing worker acceptance", () => {
       {
         method: "POST",
         body: {
-          endpoint: { baseUrl: `${fakeOrigin}/v1`, allowPrivateNetworks: true },
+          endpoint: {
+            baseUrl: `${fakeOrigin}/v1`,
+            allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
+          },
           credentialRef: { key: "OPENAI_API_KEY" },
         },
       },
@@ -629,7 +634,11 @@ describe("inference routing worker acceptance", () => {
       {
         method: "POST",
         body: {
-          endpoint: { baseUrl: `${fakeOrigin}/v1`, allowPrivateNetworks: true },
+          endpoint: {
+            baseUrl: `${fakeOrigin}/v1`,
+            allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
+          },
           credentialRef: { key: "OPENAI_API_KEY" },
         },
       },
@@ -1300,6 +1309,7 @@ describe("inference routing worker acceptance", () => {
             endpoint: {
               baseUrl: `${fakeOpenAI.origin}/v1`,
               allowPrivateNetworks: true,
+              authorizeCredentialUse: true,
             },
             credentialRef: { key: "OPENAI_API_KEY" },
           },

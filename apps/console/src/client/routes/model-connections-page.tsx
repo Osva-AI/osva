@@ -2,13 +2,12 @@ import { useMemo, useState } from "react";
 
 import { ModelSetupDialog } from "../components/models/model-setup-dialog";
 import type { ModelSetupResumeState } from "../components/models/model-setup-dialog";
+import { describeModelUsage } from "../components/models/model-lifecycle-controls";
 import { ModelsConnectionList } from "../components/models/models-connection-list";
+import { ModelsListToolbar } from "../components/models/models-list-toolbar";
 import { ModelsSectionNav } from "../components/models/models-section-nav";
 import { ProviderLogo } from "../components/models/provider-logo";
-import {
-  ModelsIconProvider,
-  ModelsIconRefresh,
-} from "../components/models/models-ui-icons";
+import { ModelsIconProvider } from "../components/models/models-ui-icons";
 import { ErrorState } from "../components/error-state/error-state";
 import { LoadingBlock } from "../components/loading/loading-block";
 import { Button } from "../components/ui/button";
@@ -18,14 +17,20 @@ import {
   connectionVersionsMapFromOverview,
   useModelConnectionsVersionsOverviewQuery,
 } from "../hooks/use-model-connections-overview";
-import { useModelProviderConnectionsListQuery } from "../hooks/use-models";
+import {
+  useModelProviderConnectionsListQuery,
+  useModelResourceUsageQuery,
+} from "../hooks/use-models";
 import {
   buildConnectionSetupResumeState,
   MODEL_PROVIDER_OPTIONS,
   resolveConnectionConfigurationStatus,
 } from "../lib/model-guided-setup";
 import { describeModelsWriteRoleRequirement } from "../lib/model-resource-presentation";
-import { roleCanWriteControlPlaneResources } from "../lib/permissions";
+import {
+  roleCanAdminControlPlaneResources,
+  roleCanWriteControlPlaneResources,
+} from "../lib/permissions";
 import { useWorkspaceQueryScope } from "../hooks/use-workspace-query-scope";
 
 export function ModelConnectionsPage() {
@@ -40,6 +45,14 @@ export function ModelConnectionsPage() {
   const canWrite =
     authQuery.data !== undefined &&
     roleCanWriteControlPlaneResources(authQuery.data.role);
+  const canAdmin =
+    authQuery.data !== undefined &&
+    roleCanAdminControlPlaneResources(authQuery.data.role);
+  const usageQuery = useModelResourceUsageQuery();
+  const [lifecycleFilter, setLifecycleFilter] = useState<
+    "ACTIVE" | "ARCHIVED" | "ALL"
+  >("ACTIVE");
+  const [search, setSearch] = useState("");
 
   const connectionVersionsMap = useMemo(
     () => connectionVersionsMapFromOverview(versionsOverviewQuery.data),
@@ -50,11 +63,26 @@ export function ModelConnectionsPage() {
     return <LoadingBlock label="Select a workspace to manage connections." />;
   }
 
-  const connections = connectionsQuery.data?.connections ?? [];
+  const allConnections = connectionsQuery.data?.connections ?? [];
+  const connections = allConnections.filter((connection) => {
+    const lifecycleStatus = connection.status ?? "ACTIVE";
+    if (lifecycleFilter !== "ALL" && lifecycleStatus !== lifecycleFilter) {
+      return false;
+    }
+    const needle = search.trim().toLowerCase();
+    if (needle.length === 0) {
+      return true;
+    }
+    return (
+      connection.name.toLowerCase().includes(needle) ||
+      connection.key.toLowerCase().includes(needle) ||
+      connection.provider.toLowerCase().includes(needle)
+    );
+  });
   const isEmpty =
     !connectionsQuery.isLoading &&
     !connectionsQuery.isError &&
-    connections.length === 0;
+    allConnections.length === 0;
 
   const connectionListItems = useMemo(
     () =>
@@ -66,6 +94,11 @@ export function ModelConnectionsPage() {
                 item.version > best.version ? item : best,
               )
             : undefined;
+        const usage = usageQuery.data?.modelProviderConnections.find(
+          (entry) => entry.id === connection.id,
+        );
+        const usageKnown =
+          usageQuery.data?.complete === true && usage !== undefined;
         return {
           connectionId: connection.id,
           name: connection.name,
@@ -73,9 +106,19 @@ export function ModelConnectionsPage() {
           status: resolveConnectionConfigurationStatus(versions),
           latestVersion: latest?.version,
           versionCount: versions.length,
+          lifecycleStatus: connection.status ?? "ACTIVE",
+          usageLabel: describeModelUsage(
+            usage,
+            usageQuery.data?.complete === true,
+            "models",
+          ),
+          deletable:
+            usageKnown &&
+            usage.currentCount === 0 &&
+            usage.historicalCount === 0,
         };
       }),
-    [connectionVersionsMap, connections],
+    [connectionVersionsMap, connections, usageQuery.data],
   );
 
   function openSetup(resume?: ModelSetupResumeState): void {
@@ -89,8 +132,8 @@ export function ModelConnectionsPage() {
       data-testid="models-connections-page"
     >
       <PageHeader
-        title="Provider connections"
-        subtitle="Manage how OSVA connects to your AI providers."
+        title="AI providers"
+        subtitle="Connect your AI accounts and reuse them across multiple models."
         actions={
           <>
             {canWrite && !isEmpty ? (
@@ -144,8 +187,8 @@ export function ModelConnectionsPage() {
             Connect your first AI provider
           </h2>
           <p className="muted models-onboarding-lead">
-            Save credential references and endpoints so OSVA can reach your AI
-            providers.
+            Enter an API key for an AI account. OSVA encrypts it and can reuse
+            the connection across models.
           </p>
           <div className="models-onboarding-logos" aria-hidden="true">
             {MODEL_PROVIDER_OPTIONS.map((option) => (
@@ -167,25 +210,29 @@ export function ModelConnectionsPage() {
         </section>
       ) : null}
 
-      {!connectionsQuery.isLoading && connections.length > 0 ? (
+      {!connectionsQuery.isLoading && allConnections.length > 0 ? (
         <section className="models-resource-section panel">
-          <div className="models-list-toolbar models-list-toolbar--connections">
-            <button
-              type="button"
-              className="button models-list-toolbar-refresh"
-              data-testid="models-list-refresh"
-              onClick={() => {
-                void connectionsQuery.refetch();
-                void versionsOverviewQuery.refetch();
-              }}
-              disabled={connectionsQuery.isFetching}
-            >
-              <ModelsIconRefresh className="models-list-toolbar-icon" />
-              Refresh
-            </button>
-          </div>
+          <ModelsListToolbar
+            search={search}
+            onSearchChange={setSearch}
+            searchLabel="Search AI providers"
+            searchPlaceholder="Search providers"
+            providerFilter=""
+            onProviderFilterChange={() => undefined}
+            showProviderFilter={false}
+            lifecycleFilter={lifecycleFilter}
+            onLifecycleFilterChange={setLifecycleFilter}
+            refreshing={connectionsQuery.isFetching}
+            onRefresh={() => {
+              void connectionsQuery.refetch();
+              void versionsOverviewQuery.refetch();
+              void usageQuery.refetch();
+            }}
+          />
           <ModelsConnectionList
             items={connectionListItems}
+            canWrite={canWrite}
+            canAdmin={canAdmin}
             onCompleteSetup={(connectionId) => {
               openSetup(buildConnectionSetupResumeState(connectionId));
             }}

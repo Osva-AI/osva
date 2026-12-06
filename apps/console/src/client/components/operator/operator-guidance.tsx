@@ -1,13 +1,19 @@
-import type { OperatorGuidance } from "../../lib/operator-diagnostics";
+import type {
+  ModelProviderOperatorActionId,
+  OperatorGuidance,
+} from "../../lib/operator-diagnostics";
+import { Button } from "../ui/button";
 
 interface OperatorGuidancePanelProps {
   readonly guidance: OperatorGuidance;
   readonly testId?: string;
+  readonly onOperatorAction?: (action: ModelProviderOperatorActionId) => void;
 }
 
 export function OperatorGuidancePanel({
   guidance,
   testId,
+  onOperatorAction,
 }: OperatorGuidancePanelProps) {
   const role =
     guidance.severity === "error"
@@ -34,6 +40,22 @@ export function OperatorGuidancePanel({
       ) : null}
       {guidance.recoverable === false ? (
         <p className="muted">This attempt is not automatically recoverable.</p>
+      ) : null}
+      {guidance.actions !== undefined &&
+      guidance.actions.length > 0 &&
+      onOperatorAction !== undefined ? (
+        <div className="models-connectivity-result-actions">
+          {guidance.actions.map((action) => (
+            <Button
+              key={action.id}
+              type="button"
+              variant="secondary"
+              onClick={() => onOperatorAction(action.id)}
+            >
+              {action.label}
+            </Button>
+          ))}
+        </div>
       ) : null}
     </aside>
   );

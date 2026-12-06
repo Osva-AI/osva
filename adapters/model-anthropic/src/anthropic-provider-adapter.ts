@@ -109,7 +109,9 @@ function normalizeAnthropicResponse(
   ) {
     throw new ModelGatewayError(
       MODEL_ERROR_CODES.INVALID_MODEL_RESPONSE,
-      "The model provider returned no usable output.",
+      finish.reason === "length"
+        ? "The model provider exhausted the output token budget before returning text."
+        : "The model provider returned no usable output.",
       { provider: ANTHROPIC_PROVIDER, retryable: false },
     );
   }

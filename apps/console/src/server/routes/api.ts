@@ -165,6 +165,143 @@ export async function handleConsoleApiRequest(
   }
 
   try {
+    const managedCredentialVersionRevokeMatch = pathname.match(
+      /^\/api\/v1\/managed-credentials\/([^/]+)\/versions\/([^/]+)\/revoke$/,
+    );
+    if (managedCredentialVersionRevokeMatch !== null && method === "POST") {
+      await readJsonBody(request);
+      const revoked = await client.revokeManagedCredentialVersion(
+        managedCredentialVersionRevokeMatch[1] ?? "",
+        managedCredentialVersionRevokeMatch[2] ?? "",
+      );
+      sendJson(
+        response,
+        revoked.status ?? 200,
+        revoked.data,
+        upstreamRequestIdHeaders(revoked.requestId),
+        deps.security,
+      );
+      return true;
+    }
+
+    const managedCredentialMatch = pathname.match(
+      /^\/api\/v1\/managed-credentials(?:\/([^/]+)(?:\/(versions|disable|revoke|enable))?)?$/,
+    );
+    if (managedCredentialMatch !== null) {
+      const credentialId = managedCredentialMatch[1];
+      const action = managedCredentialMatch[2];
+      if (credentialId === undefined && method === "GET") {
+        const listed = await client.listManagedCredentials();
+        sendJson(
+          response,
+          listed.status ?? 200,
+          listed.data,
+          upstreamRequestIdHeaders(listed.requestId),
+          deps.security,
+        );
+        return true;
+      }
+      if (credentialId === undefined && method === "POST") {
+        const body = await readJsonBody(request);
+        const created = await client.createManagedCredential(body);
+        sendJson(
+          response,
+          created.status ?? 201,
+          created.data,
+          upstreamRequestIdHeaders(created.requestId),
+          deps.security,
+        );
+        return true;
+      }
+      if (
+        credentialId !== undefined &&
+        action === undefined &&
+        method === "GET"
+      ) {
+        const credential = await client.getManagedCredential(credentialId);
+        sendJson(
+          response,
+          credential.status ?? 200,
+          credential.data,
+          upstreamRequestIdHeaders(credential.requestId),
+          deps.security,
+        );
+        return true;
+      }
+      if (
+        credentialId !== undefined &&
+        action === "versions" &&
+        method === "POST"
+      ) {
+        const body = await readJsonBody(request);
+        const rotated = await client.rotateManagedCredential(
+          credentialId,
+          body,
+        );
+        sendJson(
+          response,
+          rotated.status ?? 201,
+          rotated.data,
+          upstreamRequestIdHeaders(rotated.requestId),
+          deps.security,
+        );
+        return true;
+      }
+      if (
+        credentialId !== undefined &&
+        action === "disable" &&
+        method === "POST"
+      ) {
+        const disabled = await client.disableManagedCredential(credentialId);
+        sendJson(
+          response,
+          disabled.status ?? 200,
+          disabled.data,
+          upstreamRequestIdHeaders(disabled.requestId),
+          deps.security,
+        );
+        return true;
+      }
+      if (
+        credentialId !== undefined &&
+        action === "revoke" &&
+        method === "POST"
+      ) {
+        const revoked = await client.revokeManagedCredential(credentialId);
+        sendJson(
+          response,
+          revoked.status ?? 200,
+          revoked.data,
+          upstreamRequestIdHeaders(revoked.requestId),
+          deps.security,
+        );
+        return true;
+      }
+      if (
+        credentialId !== undefined &&
+        action === "enable" &&
+        method === "POST"
+      ) {
+        const enabled = await client.enableManagedCredential(credentialId);
+        sendJson(
+          response,
+          enabled.status ?? 200,
+          enabled.data,
+          upstreamRequestIdHeaders(enabled.requestId),
+          deps.security,
+        );
+        return true;
+      }
+      sendJson(
+        response,
+        405,
+        { status: "method_not_allowed" },
+        {},
+        deps.security,
+      );
+      return true;
+    }
+
     if (method === "POST") {
       const approvalDecisionMatch = pathname.match(
         /^\/api\/v1\/approval-requests\/([^/]+)\/decision$/,
@@ -443,6 +580,46 @@ export async function handleConsoleApiRequest(
           201,
           created.data,
           upstreamRequestIdHeaders(created.requestId),
+          deps.security,
+        );
+        return true;
+      }
+
+      const modelProfileLifecyclePostMatch = pathname.match(
+        /^\/api\/v1\/model-profiles\/([^/]+)\/(archive|restore)$/,
+      );
+      if (modelProfileLifecyclePostMatch !== null) {
+        const modelProfileId = modelProfileLifecyclePostMatch[1] ?? "";
+        const action = modelProfileLifecyclePostMatch[2];
+        const updated =
+          action === "archive"
+            ? await client.archiveModelProfile(modelProfileId)
+            : await client.restoreModelProfile(modelProfileId);
+        sendJson(
+          response,
+          updated.status ?? 200,
+          updated.data,
+          upstreamRequestIdHeaders(updated.requestId),
+          deps.security,
+        );
+        return true;
+      }
+
+      const connectionLifecyclePostMatch = pathname.match(
+        /^\/api\/v1\/model-provider-connections\/([^/]+)\/(archive|restore)$/,
+      );
+      if (connectionLifecyclePostMatch !== null) {
+        const connectionId = connectionLifecyclePostMatch[1] ?? "";
+        const action = connectionLifecyclePostMatch[2];
+        const updated =
+          action === "archive"
+            ? await client.archiveModelProviderConnection(connectionId)
+            : await client.restoreModelProviderConnection(connectionId);
+        sendJson(
+          response,
+          updated.status ?? 200,
+          updated.data,
+          upstreamRequestIdHeaders(updated.requestId),
           deps.security,
         );
         return true;
@@ -990,6 +1167,44 @@ export async function handleConsoleApiRequest(
         return true;
       }
 
+      const modelProfilePatchMatch = pathname.match(
+        /^\/api\/v1\/model-profiles\/([^/]+)$/,
+      );
+      if (modelProfilePatchMatch !== null) {
+        const body = await readJsonBody(request);
+        const updated = await client.updateModelProfile(
+          modelProfilePatchMatch[1] ?? "",
+          body,
+        );
+        sendJson(
+          response,
+          updated.status ?? 200,
+          updated.data,
+          upstreamRequestIdHeaders(updated.requestId),
+          deps.security,
+        );
+        return true;
+      }
+
+      const connectionPatchMatch = pathname.match(
+        /^\/api\/v1\/model-provider-connections\/([^/]+)$/,
+      );
+      if (connectionPatchMatch !== null) {
+        const body = await readJsonBody(request);
+        const updated = await client.updateModelProviderConnection(
+          connectionPatchMatch[1] ?? "",
+          body,
+        );
+        sendJson(
+          response,
+          updated.status ?? 200,
+          updated.data,
+          upstreamRequestIdHeaders(updated.requestId),
+          deps.security,
+        );
+        return true;
+      }
+
       const connectorPatchMatch = pathname.match(
         /^\/api\/v1\/connectors\/([^/]+)$/,
       );
@@ -1014,6 +1229,51 @@ export async function handleConsoleApiRequest(
         405,
         { error: "Method not allowed." },
         { Allow: "GET, POST, PATCH" },
+        deps.security,
+      );
+      return true;
+    }
+
+    if (method === "DELETE") {
+      const modelProfileDeleteMatch = pathname.match(
+        /^\/api\/v1\/model-profiles\/([^/]+)$/,
+      );
+      if (modelProfileDeleteMatch !== null) {
+        const deleted = await client.deleteModelProfile(
+          modelProfileDeleteMatch[1] ?? "",
+        );
+        sendJson(
+          response,
+          deleted.status ?? 200,
+          deleted.data,
+          upstreamRequestIdHeaders(deleted.requestId),
+          deps.security,
+        );
+        return true;
+      }
+
+      const connectionDeleteMatch = pathname.match(
+        /^\/api\/v1\/model-provider-connections\/([^/]+)$/,
+      );
+      if (connectionDeleteMatch !== null) {
+        const deleted = await client.deleteModelProviderConnection(
+          connectionDeleteMatch[1] ?? "",
+        );
+        sendJson(
+          response,
+          deleted.status ?? 200,
+          deleted.data,
+          upstreamRequestIdHeaders(deleted.requestId),
+          deps.security,
+        );
+        return true;
+      }
+
+      sendJson(
+        response,
+        405,
+        { error: "Method not allowed." },
+        { Allow: "GET, POST, PATCH, DELETE" },
         deps.security,
       );
       return true;
@@ -1402,6 +1662,52 @@ export async function handleConsoleApiRequest(
       return true;
     }
 
+    if (pathname === "/api/v1/model-resource-dependencies") {
+      const usage = await client.getModelResourceUsage();
+      sendJson(
+        response,
+        usage.status ?? 200,
+        usage.data,
+        upstreamRequestIdHeaders(usage.requestId),
+        deps.security,
+      );
+      return true;
+    }
+
+    const modelProfileDependenciesMatch = pathname.match(
+      /^\/api\/v1\/model-profiles\/([^/]+)\/dependencies$/,
+    );
+    if (modelProfileDependenciesMatch !== null) {
+      const report = await client.getModelProfileDependencies(
+        modelProfileDependenciesMatch[1] ?? "",
+      );
+      sendJson(
+        response,
+        report.status ?? 200,
+        report.data,
+        upstreamRequestIdHeaders(report.requestId),
+        deps.security,
+      );
+      return true;
+    }
+
+    const connectionDependenciesMatch = pathname.match(
+      /^\/api\/v1\/model-provider-connections\/([^/]+)\/dependencies$/,
+    );
+    if (connectionDependenciesMatch !== null) {
+      const report = await client.getModelProviderConnectionDependencies(
+        connectionDependenciesMatch[1] ?? "",
+      );
+      sendJson(
+        response,
+        report.status ?? 200,
+        report.data,
+        upstreamRequestIdHeaders(report.requestId),
+        deps.security,
+      );
+      return true;
+    }
+
     if (pathname === "/api/v1/model-profiles") {
       const listed = await client.listModelProfiles();
       sendJson(
@@ -1522,6 +1828,26 @@ export async function handleConsoleApiRequest(
         200,
         listed.data,
         upstreamRequestIdHeaders(listed.requestId),
+        deps.security,
+      );
+      return true;
+    }
+
+    const connectionModelsMatch = pathname.match(
+      /^\/api\/v1\/model-provider-connections\/([^/]+)\/versions\/([^/]+)\/models$/,
+    );
+    if (connectionModelsMatch !== null && method === "GET") {
+      const refresh = searchParams.get("refresh");
+      const catalog = await client.listProviderModels(
+        connectionModelsMatch[1] ?? "",
+        connectionModelsMatch[2] ?? "",
+        refresh === "1" || refresh === "true",
+      );
+      sendJson(
+        response,
+        catalog.status ?? 200,
+        catalog.data,
+        upstreamRequestIdHeaders(catalog.requestId),
         deps.security,
       );
       return true;

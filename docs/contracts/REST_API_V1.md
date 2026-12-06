@@ -458,6 +458,41 @@ Policy CRUD and usage endpoints remain **READ**/**ADMIN** as documented in the c
 
 Successful activate/disable responses return the workspace configuration envelope including `activation`, `runtimePolicy`, and `activationMutationsPermitted`. Disabling does not erase ledger liability or in-flight reservations.
 
+### Managed credentials (CRED — workspace provider keys)
+
+Canonical JSON shapes: `@osva-ai/contracts` Zod schemas in `packages/contracts/src/schemas/managed-credential.ts`. HTTP mapping: `apps/web/src/managed-credential-http.ts`. Encryption and lifecycle rules: [ADR-014](../adr/ADR-014-managed-credential-encryption.md), [`SECRET_RESOLVER_CONTRACT.md`](SECRET_RESOLVER_CONTRACT.md).
+
+Provider API keys are stored as **immutable credential versions** with AES-256-GCM ciphertext in PostgreSQL. Responses expose metadata only (ids, `keyId`, `encryptionFormatVersion`, optional `approvedCustomEndpoint`). **Plaintext secrets are never returned** on these routes.
+
+When the process has no configured master key (`OSVA_CREDENTIAL_MASTER_KEY_*`), create, rotate, and resolve fail closed with **503** `SERVICE_UNAVAILABLE` (processes may still start). Web and worker must use the **same** key bytes and `OSVA_CREDENTIAL_KEY_ID`.
+
+Connection versions reference managed keys via `SecretReference` `{ "source": "managed", "key": "managed", "credentialId", "credentialVersionId" }` (see contracts). Rotating a credential appends a new version; published connection versions keep the prior binding until a new connection version is appended.
+
+#### Authorization (machine API key or human session with control-plane scope)
+
+| Route | Method | Minimum action | Notes |
+| --- | --- | --- | --- |
+| `/v1/managed-credentials` | GET | READ | List credential metadata for the workspace |
+| `/v1/managed-credentials` | POST | WRITE (+ **ADMIN** if `allowsCustomEndpoints: true`) | Create credential + version 1; optional `idempotencyKey` |
+| `/v1/managed-credentials/:credentialId` | GET | READ | Credential + version metadata (no ciphertext) |
+| `/v1/managed-credentials/:credentialId/versions` | POST | WRITE (+ **ADMIN** if custom endpoint flags) | Rotate: new immutable version |
+| `/v1/managed-credentials/:credentialId/versions/:versionId/revoke` | POST | ADMIN | Revoke single version; audited; no secret in logs |
+| `/v1/managed-credentials/:credentialId/disable` | POST | ADMIN | Disable credential (all versions unusable for new resolution) |
+| `/v1/managed-credentials/:credentialId/enable` | POST | ADMIN | Re-enable after disable |
+| `/v1/managed-credentials/:credentialId/revoke` | POST | ADMIN | Revoke credential (terminal) |
+
+#### Request bodies (summary)
+
+**POST `/v1/managed-credentials`** — `name`, `purpose` (`PROVIDER_API_KEY`), `provider` (`OPENAI` \| `ANTHROPIC` \| `GEMINI`), `secret`, optional `allowsCustomEndpoints`, optional `approvedCustomEndpoint`, optional `idempotencyKey`.
+
+**POST `…/versions`** — `secret`, optional `allowsCustomEndpoints`, optional `approvedCustomEndpoint`, optional `idempotencyKey`.
+
+Lifecycle **POST** routes (`disable`, `enable`, `revoke`, `…/revoke`) accept an empty JSON object `{}`.
+
+Successful create/rotate returns **201** (or **200** on idempotent replay) with `{ credential, version }` metadata. Invalid JSON or schema violations return **400** `invalid_request`.
+
+The Console BFF proxies create/rotate for human sessions; **version revoke** is web API only in this slice ([`../deployment/CONFIGURATION.md`](../deployment/CONFIGURATION.md)).
+
 ### Execution lifecycle (not exposed as separate endpoints)
 
 After **POST /v1/evaluation-runs**, the control plane enqueues one child **Run** per case. Progress is observed via run status, **`case-results`**, and **`summary`** on the evaluation run detail. There is no cancel/patch evaluation-run endpoint in V1 HTTP today.

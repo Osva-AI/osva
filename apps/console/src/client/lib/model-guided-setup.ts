@@ -14,12 +14,12 @@ export const MODEL_SETUP_STEPS: ReadonlyArray<{
   {
     id: "provider",
     title: "Provider",
-    summary: "Choose an AI provider and how OSVA reaches it.",
+    summary: "Connect an AI account or choose one you already saved.",
   },
   {
     id: "model",
     title: "Model",
-    summary: "Pick the model and a recognizable name for agents.",
+    summary: "Select an AI model and name this configuration.",
   },
   {
     id: "test",
@@ -42,6 +42,7 @@ export interface ModelProviderOption {
   readonly modelExample: string;
   readonly modelHint: string;
   readonly docsUrl: string;
+  readonly apiKeyUrl: string;
   readonly credentialPlaceholder: string;
 }
 
@@ -54,6 +55,7 @@ export const MODEL_PROVIDER_OPTIONS: ReadonlyArray<ModelProviderOption> = [
     modelHint:
       "Use the model id from your OpenAI project or compatible gateway.",
     docsUrl: "https://platform.openai.com/docs/models",
+    apiKeyUrl: "https://platform.openai.com/api-keys",
     credentialPlaceholder: "OPENAI_API_KEY",
   },
   {
@@ -62,7 +64,8 @@ export const MODEL_PROVIDER_OPTIONS: ReadonlyArray<ModelProviderOption> = [
     description: "Claude models",
     modelExample: "claude-sonnet-4-20250514",
     modelHint: "Copy the model id from the Anthropic console or API docs.",
-    docsUrl: "https://docs.anthropic.com/en/docs/about-claude/models",
+    docsUrl: "https://platform.claude.com/docs/en/about-claude/models",
+    apiKeyUrl: "https://platform.claude.com/settings/keys",
     credentialPlaceholder: "ANTHROPIC_API_KEY",
   },
   {
@@ -71,7 +74,8 @@ export const MODEL_PROVIDER_OPTIONS: ReadonlyArray<ModelProviderOption> = [
     description: "Gemini models",
     modelExample: "gemini-2.0-flash",
     modelHint: "Use the model id shown in Google AI Studio or the Gemini API.",
-    docsUrl: "https://ai.google.dev/gemini-api/docs/models/gemini",
+    docsUrl: "https://ai.google.dev/gemini-api/docs/models",
+    apiKeyUrl: "https://aistudio.google.com/apikey",
     credentialPlaceholder: "GOOGLE_GEMINI_API_KEY",
   },
 ];
@@ -135,6 +139,31 @@ export function describeModelConnectivityStatus(
     default:
       return status;
   }
+}
+
+export function describeConnectionVerificationKind(
+  kind: "ACCOUNT" | "INFERENCE",
+): string {
+  return kind === "ACCOUNT" ? "Catalog access" : "Model inference";
+}
+
+export function resolveConnectionVerificationDisplayStatus(verification?: {
+  readonly outcome: "TESTING" | "READY" | "FAILED";
+  readonly credentialUsable?: boolean;
+}): ModelConnectivityDisplayStatus {
+  if (verification === undefined) {
+    return "not_verified";
+  }
+  if (verification.credentialUsable === false) {
+    return "test_failed";
+  }
+  if (verification.outcome === "READY") {
+    return "test_passed";
+  }
+  if (verification.outcome === "FAILED") {
+    return "test_failed";
+  }
+  return "not_verified";
 }
 
 export function describeProfileListActionLabel(
@@ -327,9 +356,62 @@ export type ModelsWorkspacePrimaryAction =
     }
   | {
       readonly kind: "configure_binding";
-      readonly label: "Configure connection";
+      readonly label: string;
       readonly profileId: string;
     };
+
+export interface ModelAttentionItem {
+  readonly kind:
+    "complete_profile" | "configure_binding" | "complete_connection";
+  readonly resourceId: string;
+  readonly resourceName: string;
+}
+
+export function listModelsNeedingAttention(input: {
+  readonly connections: readonly ModelProviderConnectionResource[];
+  readonly connectionVersionsById: ReadonlyMap<
+    string,
+    readonly ModelProviderConnectionVersionResource[]
+  >;
+  readonly profiles: readonly { readonly id: string; readonly name: string }[];
+  readonly profileVersions: ReadonlyArray<{
+    readonly profileId: string;
+    readonly versions: readonly ModelProfileVersionResource[];
+  }>;
+}): readonly ModelAttentionItem[] {
+  const items: ModelAttentionItem[] = [];
+  for (const connection of input.connections) {
+    const versions = input.connectionVersionsById.get(connection.id) ?? [];
+    if (versions.length === 0) {
+      items.push({
+        kind: "complete_connection",
+        resourceId: connection.id,
+        resourceName: connection.name,
+      });
+    }
+  }
+  for (const profile of input.profiles) {
+    const entry = input.profileVersions.find((p) => p.profileId === profile.id);
+    const versions = entry?.versions ?? [];
+    if (versions.length === 0) {
+      items.push({
+        kind: "complete_profile",
+        resourceId: profile.id,
+        resourceName: profile.name,
+      });
+      continue;
+    }
+    const status = resolveProfileConfigurationStatus(versions);
+    if (status === "connection_required") {
+      items.push({
+        kind: "configure_binding",
+        resourceId: profile.id,
+        resourceName: profile.name,
+      });
+    }
+  }
+  return items;
+}
 
 export function deriveModelsWorkspacePrimaryAction(input: {
   readonly connections: readonly ModelProviderConnectionResource[];
@@ -337,7 +419,7 @@ export function deriveModelsWorkspacePrimaryAction(input: {
     string,
     readonly ModelProviderConnectionVersionResource[]
   >;
-  readonly profiles: readonly { readonly id: string }[];
+  readonly profiles: readonly { readonly id: string; readonly name: string }[];
   readonly profileVersions: ReadonlyArray<{
     readonly profileId: string;
     readonly versions: readonly ModelProfileVersionResource[];
@@ -381,9 +463,15 @@ export function deriveModelsWorkspacePrimaryAction(input: {
     return status === "connection_required";
   });
   if (profileNeedsBinding !== undefined) {
+    const profile = input.profiles.find(
+      (entry) => entry.id === profileNeedsBinding.profileId,
+    );
     return {
       kind: "configure_binding",
-      label: "Configure connection",
+      label:
+        profile === undefined
+          ? "Complete model setup"
+          : `Complete setup for ${profile.name}`,
       profileId: profileNeedsBinding.profileId,
     };
   }

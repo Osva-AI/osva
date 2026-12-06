@@ -19,6 +19,8 @@ export type {
   ModelProfileVersionId,
   ModelProviderConnectionId,
   ModelProviderConnectionVersionId,
+  ManagedCredentialId,
+  ManagedCredentialVersionId,
   OsvaId,
   RunAttemptId,
   RunId,
@@ -995,7 +997,46 @@ export type {
   ToolType,
 } from "./tool-gateway.js";
 
-export type { SecretReference, SecretResolver } from "./secret-resolver.js";
+export type {
+  SecretReference,
+  SecretResolutionContext,
+  SecretResolver,
+} from "./secret-resolver.js";
+export {
+  MANAGED_SECRET_REFERENCE_KEY,
+  SECRET_REFERENCE_SOURCES,
+  isManagedSecretReference,
+  managedSecretReference,
+} from "./secret-reference.js";
+export type { SecretReferenceSource } from "./secret-reference.js";
+export {
+  OFFICIAL_MODEL_PROVIDER_BASE_URLS,
+  OFFICIAL_MODEL_PROVIDER_HOSTS,
+  credentialEndpointRequiresExplicitAuthorization,
+  isOfficialModelProviderEndpoint,
+  normalizeProviderCredentialEndpoint,
+  officialModelProviderBaseUrl,
+} from "./provider-credential-endpoint.js";
+export {
+  CREDENTIAL_ENCRYPTION_FORMAT_VERSION,
+  MANAGED_CREDENTIAL_IDEMPOTENCY_KEY_MAX_LENGTH,
+  MANAGED_CREDENTIAL_NAME_MAX_LENGTH,
+  MANAGED_CREDENTIAL_PURPOSES,
+  MANAGED_CREDENTIAL_SECRET_MAX_LENGTH,
+  MANAGED_CREDENTIAL_STATUSES,
+  MANAGED_CREDENTIAL_VERSION_STATUSES,
+  PROVIDER_CREDENTIAL_RESOLUTION_PURPOSES,
+} from "./managed-credential.js";
+export type {
+  ManagedCredentialListResourceV1,
+  ManagedCredentialMetadataV1,
+  ManagedCredentialPurpose,
+  ManagedCredentialResourceV1,
+  ManagedCredentialStatus,
+  ManagedCredentialVersionMetadataV1,
+  ManagedCredentialVersionStatus,
+  ProviderCredentialResolutionPurpose,
+} from "./managed-credential.js";
 
 export type {
   TelemetryCorrelation,

@@ -7,6 +7,7 @@ import {
   DomainInvariantError,
   DuplicateModelProfileKeyError,
   ModelProfileNotFoundError,
+  ModelResourceArchivedError,
   ModelProfileVersion,
   type AppendModelProfileVersionInput,
   type ModelProfile,
@@ -33,6 +34,7 @@ import {
 } from "../postgres-errors.js";
 import { modelProfileVersions } from "../schema/model-profile-versions.js";
 import { modelProfiles } from "../schema/model-profiles.js";
+import { lockModelResourceReferences } from "./model-resource-locks.js";
 
 export class PostgresModelProfileRepository implements ModelProfileRepository {
   constructor(private readonly database: Database) {}
@@ -50,6 +52,8 @@ export class PostgresModelProfileRepository implements ModelProfileRepository {
             workspaceId: row.workspaceId,
             key: row.key,
             name: row.name,
+            status: row.status,
+            archivedAt: row.archivedAt,
             createdAt: row.createdAt,
           },
         });
@@ -204,6 +208,26 @@ export class PostgresModelProfileRepository implements ModelProfileRepository {
       if (profileRow === undefined) {
         throw new ModelProfileNotFoundError(input.modelProfileId);
       }
+
+      if (profileRow.status === "ARCHIVED") {
+        throw new ModelResourceArchivedError(
+          "Archived models cannot receive a new configuration.",
+        );
+      }
+
+      await lockModelResourceReferences(tx, {
+        workspaceId: profileRow.workspaceId,
+        modelProfileIds: [profileRow.id],
+        connectionVersionIds:
+          input.modelProviderConnectionVersionId === undefined
+            ? []
+            : [input.modelProviderConnectionVersionId],
+        rejectMissingConnectionVersions:
+          input.modelProviderConnectionVersionId !== undefined,
+        rejectArchivedProfiles: true,
+        rejectArchivedConnections:
+          input.modelProviderConnectionVersionId !== undefined,
+      });
 
       const [aggregate] = await tx
         .select({ maxVersion: max(modelProfileVersions.version) })

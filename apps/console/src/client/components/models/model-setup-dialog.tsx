@@ -3,8 +3,12 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 
-import { OperatorGuidancePanel } from "../operator/operator-guidance";
+import { Circle, CircleCheck } from "lucide-react";
 import { Button } from "../ui/button";
+import {
+  AnimatedDialogPanel,
+  AnimatedDialogRoot,
+} from "../ui/animated-dialog-shell";
 import { SelectField, TextField } from "../ui/field";
 import { useAuthContextQuery } from "../../hooks/use-auth-context";
 import {
@@ -16,6 +20,7 @@ import {
   useCreateModelProviderConnectionMutation,
   useModelProfilesListQuery,
   useModelProviderConnectionsListQuery,
+  useProviderModelCatalogQuery,
   type ModelProfileVersionResource,
   type ModelProviderConnectionVersionResource,
 } from "../../hooks/use-models";
@@ -24,8 +29,11 @@ import { useWorkspaceQueryScope } from "../../hooks/use-workspace-query-scope";
 import {
   describeConsoleApiError,
   describeModelConnectivityResult,
+  type ModelProviderOperatorActionId,
 } from "../../lib/operator-diagnostics";
 import type { OperatorGuidance } from "../../lib/operator-diagnostics";
+import { catalogDiscoveryGuidanceFromError } from "../../lib/model-provider-operator-errors";
+import { OperatorGuidancePanel } from "../operator/operator-guidance";
 import {
   dedupeResourceKey,
   MODEL_PROVIDER_OPTIONS,
@@ -36,8 +44,18 @@ import {
   type ModelSetupResumeState,
   type ModelSetupStepId,
 } from "../../lib/model-guided-setup";
+import { AdvancedSettingsDisclosure } from "./advanced-settings-disclosure";
+import { ConnectivityResultPanel } from "./connectivity-result-panel";
+import { ExistingConnectionField } from "./existing-connection-field";
+import {
+  ModelsWizardStepper,
+  type WizardStepVisual,
+} from "./models-wizard-stepper";
+import { ProviderAccessOptions } from "./provider-access-options";
 import { ProviderLogo } from "./provider-logo";
+import { ProviderModelCombobox } from "./provider-model-combobox";
 import { ModelsIconClose } from "./models-ui-icons";
+import { WizardStepTransition } from "./wizard-step-transition";
 import {
   describeModelsExecuteRoleRequirement,
   formatModelProviderLabel,
@@ -81,6 +99,7 @@ export function ModelSetupDialog(props: {
     roleCanExecuteControlPlaneActions(authQuery.data.role);
 
   const [step, setStep] = useState<ModelSetupStepId>("provider");
+  const [stepDirection, setStepDirection] = useState<1 | -1>(1);
   const [savedConnectionId, setSavedConnectionId] = useState<
     string | undefined
   >();
@@ -102,6 +121,14 @@ export function ModelSetupDialog(props: {
     useState("");
 
   const [credentialRef, setCredentialRef] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [authMethod, setAuthMethod] = useState<"api_key" | "external_secret">(
+    "api_key",
+  );
+  const [apiKeyError, setApiKeyError] = useState<string | undefined>();
+  const [catalogRefreshNonce, setCatalogRefreshNonce] = useState(0);
+  const setupAttemptIdRef = useRef("");
+  const preferExistingRef = useRef(false);
   const [baseUrl, setBaseUrl] = useState("");
   const [allowPrivate, setAllowPrivate] = useState(false);
 
@@ -125,6 +152,8 @@ export function ModelSetupDialog(props: {
     connectionVersionId?: string;
     profileId?: string;
     profileVersionId?: string;
+    credentialId?: string;
+    credentialVersionId?: string;
   }>({});
 
   const connectionVersionsMap = useMemo(
@@ -161,6 +190,17 @@ export function ModelSetupDialog(props: {
     if (!props.open) {
       return;
     }
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [props.open]);
+
+  useEffect(() => {
+    if (!props.open) {
+      return;
+    }
     const resume = props.resume;
     setStep(resume?.initialStep ?? "provider");
     savedResourcesRef.current = {
@@ -174,6 +214,12 @@ export function ModelSetupDialog(props: {
     setSavedProfileId(resume?.profileId);
     setSavedProfileVersionId(resume?.profileVersionId);
     setStepError(undefined);
+    setApiKey("");
+    setApiKeyError(undefined);
+    setAuthMethod("api_key");
+    setCredentialRef("");
+    setupAttemptIdRef.current = crypto.randomUUID();
+    preferExistingRef.current = false;
     setTestOutcome("not_tested");
     setTestGuidance(undefined);
     if (resume?.connectionId !== undefined) {
@@ -313,8 +359,8 @@ export function ModelSetupDialog(props: {
     if (meta === undefined) {
       return;
     }
-    setModelId(meta.modelExample);
-    setCredentialRef(meta.credentialPlaceholder);
+    setApiKey("");
+    setCredentialRef("");
     setConnectionName(`${meta.label} connection`);
     if (!connectionKeyTouched) {
       setConnectionKey(
@@ -330,7 +376,9 @@ export function ModelSetupDialog(props: {
     const connection = connectionsQuery.data?.connections.find(
       (c) => c.id === existingConnectionId,
     );
-    const versions = connectionVersionsMap.get(existingConnectionId) ?? [];
+    const versions = [
+      ...(connectionVersionsMap.get(existingConnectionId) ?? []),
+    ].sort((left, right) => right.version - left.version);
     return versions.map((version) => ({
       id: version.id,
       label: summarizeConnectionVersionOption({
@@ -363,12 +411,86 @@ export function ModelSetupDialog(props: {
     }
   }, [existingConnectionVersionId, existingVersionOptions]);
 
-  if (!props.open) {
-    return null;
+  const catalogConnectionId =
+    savedConnectionId ??
+    (useExistingConnection ? existingConnectionId : undefined);
+  const catalogVersionId =
+    savedConnectionVersionId ??
+    (useExistingConnection ? existingConnectionVersionId : undefined);
+  useEffect(() => {
+    if (!props.open || mode !== "full" || preferExistingRef.current) {
+      return;
+    }
+    if (props.resume?.connectionId !== undefined) {
+      return;
+    }
+    const selectableCount = (connectionsQuery.data?.connections ?? []).filter(
+      (connection) => connection.status !== "ARCHIVED",
+    ).length;
+    if (selectableCount > 0) {
+      preferExistingRef.current = true;
+      setUseExistingConnection(true);
+    }
+  }, [
+    connectionsQuery.data?.connections,
+    mode,
+    props.open,
+    props.resume?.connectionId,
+  ]);
+
+  const catalogQuery = useProviderModelCatalogQuery({
+    connectionId: catalogConnectionId,
+    connectionVersionId: catalogVersionId,
+    refreshNonce: catalogRefreshNonce,
+    enabled: props.open && step === "model" && mode === "full",
+  });
+  const catalogVersionRef = useRef(catalogVersionId);
+  useEffect(() => {
+    if (catalogVersionRef.current === catalogVersionId) {
+      return;
+    }
+    catalogVersionRef.current = catalogVersionId;
+    setModelId("");
+    setCatalogRefreshNonce(0);
+  }, [catalogVersionId]);
+
+  const catalogGuidance = catalogQuery.isError
+    ? catalogDiscoveryGuidanceFromError(catalogQuery.error)
+    : undefined;
+
+  function handleSetupOperatorAction(
+    action: ModelProviderOperatorActionId,
+  ): void {
+    if (action === "update_api_key") {
+      goToStep("provider");
+      window.setTimeout(() => {
+        document.getElementById("setup-api-key")?.focus();
+      }, 0);
+      return;
+    }
+    if (action === "change_model") {
+      document.getElementById("setup-model-id")?.focus();
+      return;
+    }
+    if (action === "retry") {
+      if (catalogQuery.isError && step === "model") {
+        setCatalogRefreshNonce((nonce) => nonce + 1);
+        return;
+      }
+      if (step === "test") {
+        void runConnectivityTest();
+      }
+    }
   }
 
   const stepMeta = MODEL_SETUP_STEPS.find((s) => s.id === step);
   const stepIndex = visibleSteps.findIndex((s) => s.id === step);
+
+  function goToStep(next: ModelSetupStepId): void {
+    const nextIndex = visibleSteps.findIndex((s) => s.id === next);
+    setStepDirection(nextIndex >= stepIndex ? 1 : -1);
+    setStep(next);
+  }
 
   async function ensureConnectionResources(): Promise<{
     connectionId: string;
@@ -428,21 +550,94 @@ export function ModelSetupDialog(props: {
     return { connectionId, connectionVersionId, providerId: provider };
   }
 
+  async function resolveCredentialReference(): Promise<
+    | {
+        readonly key: string;
+        readonly source?: "managed";
+        readonly credentialId?: string;
+        readonly credentialVersionId?: string;
+      }
+    | undefined
+  > {
+    if (authMethod === "external_secret") {
+      const key = credentialRef.trim();
+      if (key.length === 0) {
+        throw new Error(
+          "Enter the external secret reference your administrator configured.",
+        );
+      }
+      return { key };
+    }
+
+    const savedCredentialId = savedResourcesRef.current.credentialId;
+    const savedCredentialVersionId =
+      savedResourcesRef.current.credentialVersionId;
+    if (
+      savedCredentialId !== undefined &&
+      savedCredentialVersionId !== undefined
+    ) {
+      return {
+        key: "managed",
+        source: "managed",
+        credentialId: savedCredentialId,
+        credentialVersionId: savedCredentialVersionId,
+      };
+    }
+
+    const secret = apiKey.trim();
+    if (secret.length === 0) {
+      throw new Error("Paste your API key.");
+    }
+    const created = await workspaceMutationFetch<{
+      readonly credential: { readonly id: string };
+      readonly version: { readonly id: string };
+    }>(
+      "/api/v1/managed-credentials",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: connectionName.trim() || "Provider API key",
+          purpose: "PROVIDER_API_KEY",
+          provider,
+          secret,
+          idempotencyKey: setupAttemptIdRef.current,
+          ...(baseUrl.trim().length > 0
+            ? {
+                allowsCustomEndpoints: true,
+                approvedCustomEndpoint: baseUrl.trim(),
+              }
+            : {}),
+        }),
+      },
+      { workspaceId },
+    );
+    savedResourcesRef.current.credentialId = created.credential.id;
+    savedResourcesRef.current.credentialVersionId = created.version.id;
+    setApiKey("");
+    return {
+      key: "managed",
+      source: "managed",
+      credentialId: created.credential.id,
+      credentialVersionId: created.version.id,
+    };
+  }
+
   async function appendConnectionVersion(
     connectionId: string,
   ): Promise<ModelProviderConnectionVersionResource> {
+    const credential = await resolveCredentialReference();
     const body = {
       ...(baseUrl.trim().length > 0
         ? {
             endpoint: {
               baseUrl: baseUrl.trim(),
               allowPrivateNetworks: allowPrivate,
+              authorizeCredentialUse: true,
             },
           }
         : {}),
-      ...(credentialRef.trim().length > 0
-        ? { credentialRef: { key: credentialRef.trim() } }
-        : {}),
+      ...(credential !== undefined ? { credentialRef: credential } : {}),
     };
     return workspaceMutationFetch<ModelProviderConnectionVersionResource>(
       `/api/v1/model-provider-connections/${encodeURIComponent(connectionId)}/versions`,
@@ -522,6 +717,23 @@ export function ModelSetupDialog(props: {
         setStepError("Connection name is required.");
         return;
       }
+      if (
+        authMethod === "api_key" &&
+        apiKey.trim().length === 0 &&
+        savedResourcesRef.current.credentialVersionId === undefined
+      ) {
+        setApiKeyError("Paste your API key.");
+        return;
+      }
+      if (
+        authMethod === "external_secret" &&
+        credentialRef.trim().length === 0
+      ) {
+        setStepError(
+          "Enter the external secret reference your administrator configured.",
+        );
+        return;
+      }
       if (connectionKey.trim().length === 0) {
         setStepError("Identifier is required.");
         return;
@@ -534,10 +746,10 @@ export function ModelSetupDialog(props: {
       void versionsOverviewQuery.refetch();
       props.onSaved?.();
       if (mode === "connection_only") {
-        setStep("complete");
+        goToStep("complete");
       } else {
         setProvider(result.providerId as ModelProviderId);
-        setStep("model");
+        goToStep("model");
       }
     } catch (error) {
       setStepError(describeSetupError(error));
@@ -552,7 +764,7 @@ export function ModelSetupDialog(props: {
       return;
     }
     if (profileName.trim().length === 0) {
-      setStepError("Model profile name is required.");
+      setStepError("Model name is required.");
       return;
     }
     if (modelId.trim().length === 0) {
@@ -586,7 +798,7 @@ export function ModelSetupDialog(props: {
         providerId,
       });
       props.onSaved?.();
-      setStep("test");
+      goToStep("test");
     } catch (error) {
       setStepError(describeSetupError(error));
     } finally {
@@ -663,13 +875,24 @@ export function ModelSetupDialog(props: {
   }
 
   function handleTestContinue(): void {
-    setStep("complete");
+    goToStep("complete");
+  }
+
+  function closeDialog(): void {
+    setApiKey("");
+    props.onClose();
   }
 
   function describeSetupError(error: unknown): string {
     if (error instanceof ConsoleApiError) {
+      if (error.status === 503) {
+        return "Secure credential storage is not available. Contact your OSVA administrator.";
+      }
       if (error.status === 409) {
         return "That identifier is already in use. Adjust the identifier and try again.";
+      }
+      if (apiKey.length > 0 && error.message.includes(apiKey)) {
+        return "OSVA could not verify this connection.";
       }
       return error.message;
     }
@@ -693,18 +916,28 @@ export function ModelSetupDialog(props: {
     </p>
   );
 
+  function stepVisual(setupStepId: string, index: number): WizardStepVisual {
+    if (setupStepId === step) {
+      return "current";
+    }
+    return index < stepIndex ? "complete" : "upcoming";
+  }
+
   return createPortal(
-    <div className="dialog-root models-setup-dialog-root">
-      <DialogOverlay onClose={props.onClose} />
-      <div
-        ref={panelRef}
+    <AnimatedDialogRoot
+      open={props.open}
+      className="models-setup-dialog-root"
+      onOverlayClose={closeDialog}
+    >
+      <AnimatedDialogPanel
+        panelRef={panelRef}
         className="dialog-panel models-setup-dialog-panel"
         role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descriptionId}
+        ariaModal
+        ariaLabelledBy={titleId}
+        ariaDescribedBy={descriptionId}
         tabIndex={-1}
-        data-testid="model-setup-dialog"
+        testId="model-setup-dialog"
       >
         <header className="models-setup-dialog-header">
           <div className="models-setup-dialog-heading">
@@ -717,7 +950,7 @@ export function ModelSetupDialog(props: {
               type="button"
               className="models-setup-dialog-close"
               aria-label="Close setup"
-              onClick={props.onClose}
+              onClick={closeDialog}
             >
               <ModelsIconClose />
             </button>
@@ -727,141 +960,145 @@ export function ModelSetupDialog(props: {
           </p>
         </header>
 
-        <nav
-          className="models-setup-stepper-compact"
-          aria-label="Model setup progress"
-        >
-          <ol>
-            {visibleSteps.map((setupStep, index) => {
-              const visual =
-                setupStep.id === step
-                  ? "current"
-                  : index < stepIndex
-                    ? "complete"
-                    : "upcoming";
-              return (
-                <li
-                  key={setupStep.id}
-                  className={`models-setup-stepper-item is-${visual}`}
-                  aria-current={setupStep.id === step ? "step" : undefined}
-                >
-                  <span
-                    className="models-setup-stepper-index"
-                    aria-hidden="true"
-                  >
-                    {visual === "complete" ? "✓" : index + 1}
-                  </span>
-                  <span className="models-setup-stepper-label">
-                    {setupStep.title}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
+        {mode === "full" ? (
+          <ModelsWizardStepper
+            steps={visibleSteps}
+            currentStepId={step}
+            getVisual={stepVisual}
+          />
+        ) : null}
 
         {showSavedBanner ? savedBanner : null}
 
-        <div className="models-setup-dialog-body models-setup-step-panel">
-          {step === "provider" ? (
-            <ProviderStep
-              canWrite={canWrite}
-              useExistingConnection={useExistingConnection}
-              onUseExistingChange={setUseExistingConnection}
-              provider={provider}
-              onProviderChange={setProvider}
-              connectionName={connectionName}
-              onConnectionNameChange={setConnectionName}
-              connectionKey={connectionKey}
-              onConnectionKeyChange={(value) => {
-                setConnectionKeyTouched(true);
-                setConnectionKey(value);
-              }}
-              credentialRef={credentialRef}
-              onCredentialRefChange={setCredentialRef}
-              baseUrl={baseUrl}
-              onBaseUrlChange={setBaseUrl}
-              allowPrivate={allowPrivate}
-              onAllowPrivateChange={setAllowPrivate}
-              existingConnectionId={existingConnectionId}
-              onExistingConnectionIdChange={setExistingConnectionId}
-              existingConnectionVersionId={existingConnectionVersionId}
-              onExistingConnectionVersionIdChange={
-                setExistingConnectionVersionId
-              }
-              connections={connectionsQuery.data?.connections ?? []}
-              existingVersionOptions={existingVersionOptions}
-              providerMeta={providerMeta}
-              completingExistingConnection={
-                savedConnectionId !== undefined && !useExistingConnection
-              }
-              completingConnectionName={
-                connectionsQuery.data?.connections.find(
-                  (item) => item.id === savedConnectionId,
-                )?.name
-              }
-            />
-          ) : null}
+        <WizardStepTransition stepKey={step} direction={stepDirection}>
+          <div className="models-setup-dialog-body">
+            {step === "provider" ? (
+              <ProviderStep
+                canWrite={canWrite}
+                useExistingConnection={useExistingConnection}
+                onUseExistingChange={setUseExistingConnection}
+                provider={provider}
+                onProviderChange={setProvider}
+                connectionName={connectionName}
+                onConnectionNameChange={setConnectionName}
+                connectionKey={connectionKey}
+                onConnectionKeyChange={(value) => {
+                  setConnectionKeyTouched(true);
+                  setConnectionKey(value);
+                }}
+                credentialRef={credentialRef}
+                onCredentialRefChange={setCredentialRef}
+                baseUrl={baseUrl}
+                onBaseUrlChange={setBaseUrl}
+                allowPrivate={allowPrivate}
+                onAllowPrivateChange={setAllowPrivate}
+                allowExistingConnection={mode === "full"}
+                authMethod={authMethod}
+                onAuthMethodChange={setAuthMethod}
+                apiKey={apiKey}
+                onApiKeyChange={(value) => {
+                  setApiKey(value);
+                  setApiKeyError(undefined);
+                }}
+                apiKeyError={apiKeyError}
+                credentialSaved={
+                  savedResourcesRef.current.credentialVersionId !== undefined
+                }
+                existingConnectionId={existingConnectionId}
+                onExistingConnectionIdChange={setExistingConnectionId}
+                existingConnectionVersionId={existingConnectionVersionId}
+                onExistingConnectionVersionIdChange={
+                  setExistingConnectionVersionId
+                }
+                connections={(connectionsQuery.data?.connections ?? []).filter(
+                  (connection) => connection.status !== "ARCHIVED",
+                )}
+                existingVersionOptions={existingVersionOptions}
+                providerMeta={providerMeta}
+                completingExistingConnection={
+                  savedConnectionId !== undefined && !useExistingConnection
+                }
+                completingConnectionName={
+                  connectionsQuery.data?.connections.find(
+                    (item) => item.id === savedConnectionId,
+                  )?.name
+                }
+              />
+            ) : null}
 
-          {step === "model" ? (
-            <ModelStep
-              providerLabel={formatModelProviderLabel(
-                connectionsQuery.data?.connections.find(
-                  (c) => c.id === (savedConnectionId ?? existingConnectionId),
-                )?.provider ?? provider,
-              )}
-              connectionName={
-                connectionsQuery.data?.connections.find(
-                  (c) => c.id === (savedConnectionId ?? existingConnectionId),
-                )?.name ?? "Connection"
-              }
-              profileName={profileName}
-              onProfileNameChange={setProfileName}
-              profileKey={profileKey}
-              onProfileKeyChange={(value) => {
-                setProfileKeyTouched(true);
-                setProfileKey(value);
-              }}
-              modelId={modelId}
-              onModelIdChange={setModelId}
-              providerMeta={providerMeta}
-            />
-          ) : null}
+            {step === "model" ? (
+              <ModelStep
+                providerLabel={formatModelProviderLabel(
+                  connectionsQuery.data?.connections.find(
+                    (c) => c.id === (savedConnectionId ?? existingConnectionId),
+                  )?.provider ?? provider,
+                )}
+                connectionName={
+                  connectionsQuery.data?.connections.find(
+                    (c) => c.id === (savedConnectionId ?? existingConnectionId),
+                  )?.name ?? "Connection"
+                }
+                profileName={profileName}
+                onProfileNameChange={setProfileName}
+                profileKey={profileKey}
+                onProfileKeyChange={(value) => {
+                  setProfileKeyTouched(true);
+                  setProfileKey(value);
+                }}
+                modelId={modelId}
+                onModelIdChange={setModelId}
+                providerMeta={providerMeta}
+                providerId={provider}
+                catalogModels={catalogQuery.data?.models ?? []}
+                catalogLoading={
+                  catalogQuery.isLoading || catalogQuery.isFetching
+                }
+                catalogGuidance={catalogGuidance}
+                catalogTruncated={catalogQuery.data?.truncated === true}
+                onRefreshCatalog={() => {
+                  setCatalogRefreshNonce((nonce) => nonce + 1);
+                }}
+                onOperatorAction={handleSetupOperatorAction}
+              />
+            ) : null}
 
-          {step === "test" ? (
-            <TestStep
-              canExecute={canExecute}
-              providerLabel={formatModelProviderLabel(provider)}
-              connectionName={
-                connectionsQuery.data?.connections.find(
-                  (c) => c.id === (savedConnectionId ?? existingConnectionId),
-                )?.name ?? connectionName
-              }
-              modelId={modelId}
-              testOutcome={testOutcome}
-              testGuidance={testGuidance}
-              onRunTest={() => void runConnectivityTest()}
-              testPending={isTesting}
-            />
-          ) : null}
+            {step === "test" ? (
+              <TestStep
+                canExecute={canExecute}
+                providerLabel={formatModelProviderLabel(provider)}
+                connectionName={
+                  connectionsQuery.data?.connections.find(
+                    (c) => c.id === (savedConnectionId ?? existingConnectionId),
+                  )?.name ?? connectionName
+                }
+                modelId={modelId}
+                testOutcome={testOutcome}
+                testGuidance={testGuidance}
+                onRunTest={() => void runConnectivityTest()}
+                testPending={isTesting}
+                onOperatorAction={handleSetupOperatorAction}
+              />
+            ) : null}
 
-          {step === "complete" ? (
-            <CompleteStep
-              mode={mode}
-              profileName={profileName}
-              provider={provider}
-              providerLabel={formatModelProviderLabel(provider)}
-              modelId={modelId}
-              connectionName={
-                connectionsQuery.data?.connections.find(
-                  (c) => c.id === (savedConnectionId ?? existingConnectionId),
-                )?.name ?? connectionName
-              }
-              testOutcome={testOutcome}
-              savedConnectionVersionId={savedConnectionVersionId}
-            />
-          ) : null}
-        </div>
+            {step === "complete" ? (
+              <CompleteStep
+                mode={mode}
+                profileName={profileName}
+                provider={provider}
+                providerLabel={formatModelProviderLabel(provider)}
+                modelId={modelId}
+                connectionName={
+                  connectionsQuery.data?.connections.find(
+                    (c) => c.id === (savedConnectionId ?? existingConnectionId),
+                  )?.name ?? connectionName
+                }
+                testOutcome={testOutcome}
+                savedConnectionVersionId={savedConnectionVersionId}
+                savedConnectionId={savedConnectionId}
+              />
+            ) : null}
+          </div>
+        </WizardStepTransition>
 
         {stepError !== undefined ? (
           <p className="models-setup-step-error" role="alert">
@@ -872,7 +1109,7 @@ export function ModelSetupDialog(props: {
         <div className="dialog-actions models-setup-dialog-actions">
           {step === "complete" ? null : (
             <>
-              <Button type="button" variant="ghost" onClick={props.onClose}>
+              <Button type="button" variant="ghost" onClick={closeDialog}>
                 Cancel
               </Button>
               {step === "provider" ? (
@@ -896,7 +1133,7 @@ export function ModelSetupDialog(props: {
                     type="button"
                     variant="secondary"
                     disabled={isSubmitting}
-                    onClick={() => setStep("provider")}
+                    onClick={() => goToStep("provider")}
                   >
                     Back
                   </Button>
@@ -917,7 +1154,7 @@ export function ModelSetupDialog(props: {
                     type="button"
                     variant="secondary"
                     disabled={isTesting}
-                    onClick={() => setStep("model")}
+                    onClick={() => goToStep("model")}
                   >
                     Back
                   </Button>
@@ -977,20 +1214,49 @@ export function ModelSetupDialog(props: {
             </>
           )}
         </div>
-      </div>
-    </div>,
+      </AnimatedDialogPanel>
+    </AnimatedDialogRoot>,
     document.body,
   );
 }
 
-function DialogOverlay(props: { readonly onClose: () => void }) {
+function ApiKeyField(props: {
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly error?: string;
+  readonly saved: boolean;
+}) {
+  const [revealed, setRevealed] = useState(false);
   return (
-    <button
-      type="button"
-      className="dialog-overlay"
-      aria-label="Close dialog"
-      onClick={props.onClose}
-    />
+    <div className="models-api-key-field">
+      <TextField
+        id="setup-api-key"
+        label="API key"
+        type={revealed ? "text" : "password"}
+        required
+        value={props.value}
+        onChange={(event) => props.onChange(event.target.value)}
+        placeholder="Paste your API key"
+        autoComplete="off"
+        spellCheck={false}
+        error={props.error}
+        disabled={props.saved && props.value.length === 0}
+      />
+      <button
+        type="button"
+        className="button button-secondary models-api-key-reveal"
+        onClick={() => setRevealed((current) => !current)}
+        disabled={props.value.length === 0}
+      >
+        {revealed ? "Hide" : "Show"}
+      </button>
+      {props.saved && props.value.length === 0 ? (
+        <p className="muted" role="status">
+          API key saved. You can retry the connection update without entering it
+          again.
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -1010,6 +1276,13 @@ function ProviderStep(props: {
   readonly onBaseUrlChange: (value: string) => void;
   readonly allowPrivate: boolean;
   readonly onAllowPrivateChange: (value: boolean) => void;
+  readonly allowExistingConnection: boolean;
+  readonly authMethod: "api_key" | "external_secret";
+  readonly onAuthMethodChange: (value: "api_key" | "external_secret") => void;
+  readonly apiKey: string;
+  readonly onApiKeyChange: (value: string) => void;
+  readonly apiKeyError?: string;
+  readonly credentialSaved: boolean;
   readonly existingConnectionId: string;
   readonly onExistingConnectionIdChange: (value: string) => void;
   readonly existingConnectionVersionId: string;
@@ -1038,71 +1311,56 @@ function ProviderStep(props: {
         </p>
       ) : null}
 
-      {hasExisting ? (
-        <fieldset className="models-setup-mode-fieldset">
-          <legend className="models-setup-fieldset-legend">
-            Provider access
-          </legend>
-          <label className="models-setup-radio">
-            <input
-              type="radio"
-              name="connection-mode"
-              checked={!props.useExistingConnection}
-              onChange={() => props.onUseExistingChange(false)}
-            />
-            Connect a new provider
-          </label>
-          <label className="models-setup-radio">
-            <input
-              type="radio"
-              name="connection-mode"
-              checked={props.useExistingConnection}
-              onChange={() => props.onUseExistingChange(true)}
-            />
-            Use an existing connection
-          </label>
-        </fieldset>
+      {props.allowExistingConnection && hasExisting ? (
+        <ProviderAccessOptions
+          name="connection-mode"
+          useExistingConnection={props.useExistingConnection}
+          disabled={!props.canWrite}
+          onUseExistingChange={props.onUseExistingChange}
+        />
       ) : null}
 
-      {props.useExistingConnection && hasExisting ? (
-        <div className="filters models-v2-filters">
-          <SelectField
+      {props.allowExistingConnection &&
+      props.useExistingConnection &&
+      hasExisting ? (
+        <div className="filters models-v2-filters models-provider-existing-stack">
+          <ExistingConnectionField
             id="setup-existing-connection"
-            label="Connection"
             value={props.existingConnectionId}
-            onChange={(event) =>
-              props.onExistingConnectionIdChange(event.target.value)
+            connections={props.connections}
+            versionLabel={
+              props.existingVersionOptions.find(
+                (option) => option.id === props.existingConnectionVersionId,
+              )?.label
             }
-          >
-            <option value="">Select connection…</option>
-            {props.connections.map((connection) => (
-              <option key={connection.id} value={connection.id}>
-                {connection.name} (
-                {formatModelProviderLabel(connection.provider)})
-              </option>
-            ))}
-          </SelectField>
-          <SelectField
-            id="setup-existing-connection-version"
-            label="Configuration version"
-            value={props.existingConnectionVersionId}
-            disabled={props.existingVersionOptions.length === 0}
-            onChange={(event) =>
-              props.onExistingConnectionVersionIdChange(event.target.value)
-            }
-          >
-            <option value="">Select version…</option>
-            {props.existingVersionOptions.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </SelectField>
+            onChange={props.onExistingConnectionIdChange}
+          />
+          <p className="muted" role="status">
+            OSVA uses the latest usable configuration for this connection.
+          </p>
+          <AdvancedSettingsDisclosure>
+            <SelectField
+              id="setup-existing-connection-version"
+              label="Configuration version"
+              value={props.existingConnectionVersionId}
+              disabled={props.existingVersionOptions.length === 0}
+              onChange={(event) =>
+                props.onExistingConnectionVersionIdChange(event.target.value)
+              }
+            >
+              <option value="">Select version…</option>
+              {props.existingVersionOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </SelectField>
+          </AdvancedSettingsDisclosure>
           {props.existingConnectionId.length > 0 &&
           props.existingVersionOptions.length === 0 ? (
             <p className="muted" role="status">
-              This connection has no configuration yet. Complete it from
-              Provider connections or switch to a new connection.
+              This connection has no configuration yet. Complete it from AI
+              providers or switch to a new connection.
             </p>
           ) : null}
         </div>
@@ -1134,24 +1392,69 @@ function ProviderStep(props: {
               />
             </>
           )}
-          <TextField
-            id="setup-credential-ref"
-            label="Credential reference"
-            hint="Use the secret name from your OSVA deployment configuration."
-            value={props.credentialRef}
-            onChange={(event) =>
-              props.onCredentialRefChange(event.target.value)
-            }
-            placeholder={props.providerMeta?.credentialPlaceholder}
-            autoComplete="off"
-          />
-          <p className="models-setup-credential-help muted">
-            Ask your deployment administrator for the credential reference name
-            (for example in environment or secrets configuration). OSVA stores
-            references only — never paste an API key here.
-          </p>
-          <details className="models-v2-tech-details models-setup-advanced">
-            <summary>Advanced configuration</summary>
+          {props.authMethod === "api_key" ? (
+            <>
+              <ApiKeyField
+                value={props.apiKey}
+                onChange={props.onApiKeyChange}
+                error={props.apiKeyError}
+                saved={props.credentialSaved}
+              />
+              {props.providerMeta !== undefined ? (
+                <p className="muted">
+                  <a
+                    href={props.providerMeta.apiKeyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Get an API key
+                  </a>
+                </p>
+              ) : null}
+              <p className="models-setup-credential-help muted">
+                OSVA encrypts this key for your workspace. It is not shown again
+                after you save it.
+              </p>
+            </>
+          ) : null}
+          <AdvancedSettingsDisclosure>
+            <fieldset className="models-setup-mode-fieldset">
+              <legend className="models-setup-fieldset-legend">
+                Authentication
+              </legend>
+              <label className="models-setup-radio">
+                <input
+                  type="radio"
+                  name="auth-method"
+                  checked={props.authMethod === "api_key"}
+                  onChange={() => props.onAuthMethodChange("api_key")}
+                />
+                API key
+              </label>
+              <label className="models-setup-radio">
+                <input
+                  type="radio"
+                  name="auth-method"
+                  checked={props.authMethod === "external_secret"}
+                  onChange={() => props.onAuthMethodChange("external_secret")}
+                />
+                External secret reference
+              </label>
+            </fieldset>
+            {props.authMethod === "external_secret" ? (
+              <>
+                <TextField
+                  id="setup-credential-ref"
+                  label="External secret reference"
+                  hint="Use this option if your OSVA administrator has already configured a secret for this workspace."
+                  value={props.credentialRef}
+                  onChange={(event) =>
+                    props.onCredentialRefChange(event.target.value)
+                  }
+                  autoComplete="off"
+                />
+              </>
+            ) : null}
             <div className="filters models-v2-filters">
               <TextField
                 id="setup-connection-key"
@@ -1181,7 +1484,7 @@ function ProviderStep(props: {
                 Allow private or loopback networks for this endpoint
               </label>
             </div>
-          </details>
+          </AdvancedSettingsDisclosure>
         </>
       )}
     </div>
@@ -1192,6 +1495,7 @@ function ProviderGrid(props: {
   readonly provider: ModelProviderId;
   readonly onProviderChange: (value: ModelProviderId) => void;
 }) {
+  const groupName = "model-setup-provider";
   return (
     <div
       className="models-setup-provider-grid"
@@ -1201,35 +1505,46 @@ function ProviderGrid(props: {
       {MODEL_PROVIDER_OPTIONS.map((option) => {
         const selected = props.provider === option.id;
         return (
-          <button
+          <label
             key={option.id}
-            type="button"
             className={`models-setup-provider-card${selected ? " is-selected" : ""}`}
-            aria-pressed={selected}
-            onClick={() => {
-              props.onProviderChange(option.id);
-            }}
           >
+            <input
+              type="radio"
+              className="models-setup-provider-card-radio"
+              name={groupName}
+              value={option.id}
+              checked={selected}
+              onChange={() => props.onProviderChange(option.id)}
+            />
             <ProviderLogo
               provider={option.id}
-              size="md"
+              size="sm"
               className="models-setup-provider-card-icon"
             />
-            <span className="models-setup-provider-card-label">
-              {option.label}
-            </span>
-            <span className="muted models-setup-provider-card-desc">
-              {option.description}
-            </span>
-            {selected ? (
-              <span
-                className="models-setup-provider-card-check"
-                aria-hidden="true"
-              >
-                ✓
+            <span className="models-setup-provider-card-copy">
+              <span className="models-setup-provider-card-label">
+                {option.label}
               </span>
-            ) : null}
-          </button>
+              <span className="muted models-setup-provider-card-desc">
+                {option.description}
+              </span>
+            </span>
+            <span
+              className="models-setup-provider-card-marker"
+              aria-hidden="true"
+            >
+              {selected ? (
+                <CircleCheck
+                  size={20}
+                  strokeWidth={1.85}
+                  className="models-setup-provider-card-check"
+                />
+              ) : (
+                <Circle size={20} strokeWidth={1.85} className="muted" />
+              )}
+            </span>
+          </label>
         );
       })}
     </div>
@@ -1238,6 +1553,7 @@ function ProviderGrid(props: {
 
 function ModelStep(props: {
   readonly providerLabel: string;
+  readonly providerId: string;
   readonly connectionName: string;
   readonly profileName: string;
   readonly onProfileNameChange: (value: string) => void;
@@ -1246,6 +1562,16 @@ function ModelStep(props: {
   readonly modelId: string;
   readonly onModelIdChange: (value: string) => void;
   readonly providerMeta: ReturnType<typeof providerOptionForId>;
+  readonly catalogModels: readonly {
+    readonly id: string;
+    readonly displayName?: string;
+    readonly capabilities?: readonly string[];
+  }[];
+  readonly catalogLoading: boolean;
+  readonly catalogGuidance?: OperatorGuidance;
+  readonly catalogTruncated: boolean;
+  readonly onRefreshCatalog: () => void;
+  readonly onOperatorAction: (action: ModelProviderOperatorActionId) => void;
 }) {
   return (
     <div className="stack">
@@ -1253,43 +1579,59 @@ function ModelStep(props: {
         Provider: <strong>{props.providerLabel}</strong> · Connection:{" "}
         <strong>{props.connectionName}</strong>
       </p>
+      <p className="muted">
+        A provider connection gives OSVA access to an AI account. This step
+        selects one model from that account. One connection can support several
+        models, such as a customer support model and a research model.
+      </p>
       <TextField
         id="setup-profile-name"
-        label="Model profile name"
+        label="Model name"
         hint="A recognizable name for agents, e.g. Customer support model."
         required
         value={props.profileName}
         onChange={(event) => props.onProfileNameChange(event.target.value)}
         placeholder="Customer support model"
       />
-      <TextField
-        id="setup-model-id"
-        label="AI model"
-        hint={props.providerMeta?.modelHint}
-        required
+      <ProviderModelCombobox
+        provider={props.providerId}
+        models={props.catalogModels}
         value={props.modelId}
-        onChange={(event) => props.onModelIdChange(event.target.value)}
-        placeholder={props.providerMeta?.modelExample}
+        onChange={props.onModelIdChange}
+        loading={props.catalogLoading}
+        error={
+          props.catalogGuidance !== undefined
+            ? `${props.catalogGuidance.title}. ${props.catalogGuidance.explanation}`
+            : undefined
+        }
+        truncated={props.catalogTruncated}
+        refreshing={props.catalogLoading}
+        onRefresh={props.onRefreshCatalog}
       />
-      {props.providerMeta !== undefined ? (
-        <p className="muted">
-          Example:{" "}
-          <span className="mono">{props.providerMeta.modelExample}</span> ·{" "}
-          <a href={props.providerMeta.docsUrl} target="_blank" rel="noreferrer">
-            Provider documentation
-          </a>
-        </p>
+      {props.catalogGuidance !== undefined ? (
+        <OperatorGuidancePanel
+          guidance={props.catalogGuidance}
+          testId="model-setup-catalog-error"
+          onOperatorAction={props.onOperatorAction}
+        />
       ) : null}
-      <details className="models-v2-tech-details models-setup-advanced">
-        <summary>Advanced configuration</summary>
+      <AdvancedSettingsDisclosure>
+        <TextField
+          id="setup-model-id"
+          label="Model identifier"
+          hint="Use this if the catalog is unavailable or the gateway does not list models."
+          value={props.modelId}
+          onChange={(event) => props.onModelIdChange(event.target.value)}
+          placeholder={props.providerMeta?.modelExample}
+        />
         <TextField
           id="setup-profile-key"
           label="Identifier"
-          hint="Unique model profile identifier in this workspace."
+          hint="Unique name for this model configuration in the workspace."
           value={props.profileKey}
           onChange={(event) => props.onProfileKeyChange(event.target.value)}
         />
-      </details>
+      </AdvancedSettingsDisclosure>
     </div>
   );
 }
@@ -1303,6 +1645,7 @@ function TestStep(props: {
   readonly testGuidance: OperatorGuidance | undefined;
   readonly onRunTest: () => void;
   readonly testPending: boolean;
+  readonly onOperatorAction: (action: ModelProviderOperatorActionId) => void;
 }) {
   return (
     <div className="stack">
@@ -1329,21 +1672,17 @@ function TestStep(props: {
           {describeModelsExecuteRoleRequirement()}
         </p>
       ) : null}
-      <p className="models-setup-test-status" role="status">
-        {props.testOutcome === "not_tested"
-          ? "Not tested yet"
-          : props.testOutcome === "testing"
-            ? "Testing…"
-            : props.testOutcome === "passed"
-              ? "Test passed"
-              : "Test failed"}
-      </p>
-      {props.testGuidance !== undefined ? (
-        <OperatorGuidancePanel
-          guidance={props.testGuidance}
-          testId="model-setup-test-guidance"
-        />
-      ) : null}
+      <ConnectivityResultPanel
+        outcome={props.testOutcome}
+        testPending={props.testPending}
+        testId="model-setup-test-guidance"
+        guidance={
+          props.testOutcome === "failed" || props.testOutcome === "passed"
+            ? props.testGuidance
+            : undefined
+        }
+        onOperatorAction={props.onOperatorAction}
+      />
     </div>
   );
 }
@@ -1357,6 +1696,7 @@ function CompleteStep(props: {
   readonly connectionName: string;
   readonly testOutcome: "not_tested" | "testing" | "passed" | "failed";
   readonly savedConnectionVersionId: string | undefined;
+  readonly savedConnectionId: string | undefined;
 }) {
   const connectivityLabel =
     props.testOutcome === "passed"
@@ -1376,8 +1716,8 @@ function CompleteStep(props: {
       </p>
       <p className="muted">
         {props.mode === "connection_only"
-          ? "You can add a model that uses this connection next."
-          : "Use this profile when publishing agents in Agent Studio."}
+          ? "You can add a model that uses this connection, or return to AI providers."
+          : "Agents can use this model configuration."}
       </p>
       {props.mode === "full" ? (
         <div className="models-setup-complete-card">
@@ -1425,12 +1765,22 @@ function CompleteStep(props: {
             Create an agent
           </Link>
         ) : (
-          <Link className="button button-primary" to="/models?setup=model">
-            Add a model using this connection
+          <Link
+            className="button button-primary"
+            to={`/models?connection=${encodeURIComponent(props.savedConnectionId ?? "")}`}
+          >
+            Add a model
           </Link>
         )}
-        <Link className="button button-secondary" to="/models">
-          Return to Models
+        <Link
+          className="button button-secondary"
+          to={
+            props.mode === "connection_only" ? "/models/connections" : "/models"
+          }
+        >
+          {props.mode === "connection_only"
+            ? "Return to AI providers"
+            : "Return to Models"}
         </Link>
       </div>
     </div>

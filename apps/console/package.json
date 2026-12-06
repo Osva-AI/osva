@@ -14,20 +14,22 @@
   },
   "dependencies": {
     "@osva-ai/contracts": "workspace:*",
-    "@osva/domain": "workspace:*",
     "@osva-ai/sdk": "workspace:*",
+    "@osva/domain": "workspace:*",
     "@osva/observability": "workspace:*",
     "@tanstack/react-query": "^5.90.2",
     "@xyflow/react": "^12.12.0",
+    "lucide-react": "^1.87.0",
+    "motion": "^15.0.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-router-dom": "^7.9.1"
   },
   "devDependencies": {
     "@osva/adapters-auth": "workspace:*",
+    "@osva/adapters-bullmq": "workspace:*",
     "@osva/adapters-mcp-client": "workspace:*",
     "@osva/adapters-runtime-typescript": "workspace:*",
-    "@osva/adapters-bullmq": "workspace:*",
     "@osva/db": "workspace:*",
     "@osva/web": "workspace:*",
     "@osva/worker": "workspace:*",
@@ -40,9 +42,9 @@
     "@vitejs/plugin-react": "^5.0.2",
     "eslint": "catalog:",
     "jsdom": "^26.1.0",
+    "playwright": "^1.55.0",
     "typescript": "catalog:",
     "vite": "^7.3.7",
-    "playwright": "^1.55.0",
     "vitest": "catalog:"
   }
 }

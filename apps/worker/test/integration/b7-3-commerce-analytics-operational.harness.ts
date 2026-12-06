@@ -162,7 +162,15 @@ export function fixtureShopifyTokenEnv(
   if (value === undefined || value.trim().length === 0) {
     return {};
   }
-  return { [SHOPIFY_FIXTURE_SECRET_REF_KEY]: value };
+  return {
+    [SHOPIFY_FIXTURE_SECRET_REF_KEY]: value,
+    OSVA_EXTERNAL_SECRET_ALLOWLIST: [
+      "OPENAI_API_KEY",
+      "ANTHROPIC_API_KEY",
+      "GOOGLE_GEMINI_API_KEY",
+      SHOPIFY_FIXTURE_SECRET_REF_KEY,
+    ].join(","),
+  };
 }
 
 export function liveDualLaneEnvPresent(): boolean {

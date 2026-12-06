@@ -84,6 +84,7 @@ async function installModelsJourneyMocks(
 
   await page.unroute("**/api/v1/model-provider-connections**");
   await page.unroute("**/api/v1/model-profiles**");
+  await page.unroute("**/api/v1/model-resource-dependencies**");
   await page.unroute("**/api/v1/auth/workspaces**");
 
   const role = options?.role ?? "DEVELOPER";
@@ -97,6 +98,18 @@ async function installModelsJourneyMocks(
       contentType: "application/json",
       body: JSON.stringify({
         workspaces: mockWorkspacesForRole(role),
+      }),
+    });
+  });
+
+  await page.route("**/api/v1/model-resource-dependencies**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        complete: true,
+        modelProfiles: [],
+        modelProviderConnections: [],
       }),
     });
   });
@@ -189,6 +202,21 @@ async function installModelsJourneyMocks(
           provider: "OPENAI",
           credential: { configured: true },
           createdAt: "2026-01-01T00:00:00.000Z",
+        }),
+      });
+      return;
+    }
+    if (method === "GET" && url.includes("/models")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          provider: "OPENAI",
+          models: [{ id: "gpt-4o", displayName: "GPT-4o" }],
+          truncated: false,
+          catalogVerified: true,
+          inferenceVerified: false,
+          fetchedAt: "2026-01-01T00:00:00.000Z",
         }),
       });
       return;
@@ -413,14 +441,20 @@ describe("Models guided setup browser (UI.1B)", () => {
         path: path.join(EVIDENCE_DIR, "wizard-step-provider-light.png"),
         fullPage: false,
       });
-      await dialog.locator(".models-setup-advanced summary").click();
+      await dialog.locator(".models-advanced-disclosure-trigger").click();
       await page.screenshot({
         path: path.join(EVIDENCE_DIR, "wizard-advanced-expanded-light.png"),
         fullPage: false,
       });
-      await dialog.locator(".models-setup-advanced summary").click();
+      await dialog.locator(".models-advanced-disclosure-trigger").click();
 
-      await dialog.getByLabel("Credential reference").fill("OPENAI_API_KEY");
+      await dialog.getByText("Advanced settings").click();
+      await dialog
+        .getByRole("radio", { name: "External secret reference" })
+        .check();
+      await dialog
+        .getByRole("textbox", { name: "External secret reference" })
+        .fill("OPENAI_API_KEY");
       const saveProvider = dialog.getByRole("button", {
         name: "Save & continue",
       });
@@ -439,6 +473,7 @@ describe("Models guided setup browser (UI.1B)", () => {
       });
 
       await dialog.locator("#setup-profile-name").fill("Support model");
+      await dialog.getByText("Advanced settings").click();
       await dialog.locator("#setup-model-id").fill("gpt-4o");
       const profileVersionSave = page.waitForResponse(
         (response) =>
@@ -561,11 +596,14 @@ describe("Models guided setup browser (UI.1B)", () => {
 
       await dialog.getByText("Use an existing connection").click();
       await dialog.locator("#setup-existing-connection").selectOption("conn-1");
+      await dialog.getByText("Advanced settings").click();
       await dialog
         .locator("#setup-existing-connection-version")
         .selectOption("conn-1-v1");
       await dialog.getByRole("button", { name: "Continue" }).click();
-      await dialog.getByLabel("Model profile name").fill("Fail test model");
+      await dialog.getByLabel("Model name").fill("Fail test model");
+      await dialog.getByText("Advanced settings").click();
+      await dialog.locator("#setup-model-id").fill("gpt-4o");
       await dialog.getByRole("button", { name: "Save & continue" }).click();
       await dialog.getByRole("button", { name: "Test connection" }).click();
       await dialog.getByTestId("model-setup-test-guidance").waitFor();
@@ -646,6 +684,7 @@ describe("Models guided setup browser (UI.1B)", () => {
 
       await page.goto(`${origin}/models`, { waitUntil: "networkidle" });
       await page
+        .getByRole("table")
         .getByRole("button", { name: "Complete setup", exact: true })
         .click();
       const dialog = page.getByTestId("model-setup-dialog");
@@ -654,6 +693,7 @@ describe("Models guided setup browser (UI.1B)", () => {
         "Support draft",
       );
 
+      await dialog.getByText("Advanced settings").click();
       await dialog.locator("#setup-model-id").fill("gpt-4o");
       await dialog.getByRole("button", { name: "Save & continue" }).click();
       await dialog
@@ -679,7 +719,13 @@ describe("Models guided setup browser (UI.1B)", () => {
       await page.goto(`${origin}/models?setup=1`, { waitUntil: "networkidle" });
       const dialog = page.getByTestId("model-setup-dialog");
       await dialog.waitFor();
-      await dialog.getByLabel("Credential reference").fill("OPENAI_API_KEY");
+      await dialog.getByText("Advanced settings").click();
+      await dialog
+        .getByRole("radio", { name: "External secret reference" })
+        .check();
+      await dialog
+        .getByRole("textbox", { name: "External secret reference" })
+        .fill("OPENAI_API_KEY");
       const saveButton = dialog.getByRole("button", {
         name: "Save & continue",
       });
@@ -698,6 +744,7 @@ describe("Models guided setup browser (UI.1B)", () => {
       await dialog.waitFor();
       await dialog.getByText("Use an existing connection").click();
       await dialog.locator("#setup-existing-connection").selectOption("conn-1");
+      await dialog.getByText("Advanced settings").click();
       await dialog
         .locator("#setup-existing-connection-version")
         .selectOption("conn-1-v1");
@@ -737,7 +784,7 @@ describe("Models guided setup browser (UI.1B)", () => {
         .waitFor();
       expect(
         await dialog
-          .getByRole("button", { name: "Save & continue" })
+          .getByRole("button", { name: /^(Save & continue|Continue)$/ })
           .isDisabled(),
       ).toBe(true);
 
@@ -756,7 +803,7 @@ describe("Models guided setup browser (UI.1B)", () => {
       await dialog.waitFor();
       expect(
         await dialog
-          .getByRole("button", { name: "Save & continue" })
+          .getByRole("button", { name: /^(Save & continue|Continue)$/ })
           .isDisabled(),
       ).toBe(true);
 
@@ -768,11 +815,13 @@ describe("Models guided setup browser (UI.1B)", () => {
       await dialog.waitFor();
       await dialog.getByText("Use an existing connection").click();
       await dialog.locator("#setup-existing-connection").selectOption("conn-1");
+      await dialog.getByText("Advanced settings").click();
       await dialog
         .locator("#setup-existing-connection-version")
         .selectOption("conn-1-v1");
       await dialog.getByRole("button", { name: "Continue" }).click();
       await dialog.locator("#setup-profile-name").fill("Failure path");
+      await dialog.getByText("Advanced settings").click();
       await dialog.locator("#setup-model-id").fill("gpt-4o");
       await dialog.getByRole("button", { name: "Save & continue" }).click();
       await dialog.getByRole("alert").waitFor();

@@ -66,6 +66,7 @@ import { withMappedDatabaseErrors } from "../postgres-errors.js";
 import { runAttempts } from "../schema/run-attempts.js";
 import { runSteps } from "../schema/run-steps.js";
 import { runs } from "../schema/runs.js";
+import { lockModelResourceReferences } from "./model-resource-locks.js";
 
 const RUN_INSERT_MESSAGES = {
   runs_pkey: (run: Run) => `A Run with id '${run.id}' already exists.`,
@@ -106,6 +107,12 @@ export class PostgresRunRepository implements RunRepository {
     await withMappedDatabaseErrors(
       () =>
         this.database.db.transaction(async (tx) => {
+          await lockModelResourceReferences(tx, {
+            workspaceId: run.workspaceId,
+            modelProfileVersionIds: Object.values(
+              run.effectiveBindings.modelProfileVersionBindings,
+            ),
+          });
           await tx.insert(runs).values(runToRow(run));
           await tx.insert(runAttempts).values(runAttemptToRow(attempt));
         }),
@@ -118,7 +125,16 @@ export class PostgresRunRepository implements RunRepository {
 
   async saveRun(run: Run): Promise<void> {
     await withMappedDatabaseErrors(
-      () => this.database.db.insert(runs).values(runToRow(run)),
+      () =>
+        this.database.db.transaction(async (tx) => {
+          await lockModelResourceReferences(tx, {
+            workspaceId: run.workspaceId,
+            modelProfileVersionIds: Object.values(
+              run.effectiveBindings.modelProfileVersionBindings,
+            ),
+          });
+          await tx.insert(runs).values(runToRow(run));
+        }),
       runInsertMessages(run),
     );
   }

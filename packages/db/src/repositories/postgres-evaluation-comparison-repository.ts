@@ -17,6 +17,7 @@ import {
   evaluationComparisonToRow,
 } from "../mappers/evaluation-comparison-mapper.js";
 import { evaluationComparisons } from "../schema/evaluation-comparisons.js";
+import { lockModelResourceReferences } from "./model-resource-locks.js";
 
 export class PostgresEvaluationComparisonRepository implements EvaluationComparisonRepository {
   constructor(private readonly database: Database) {}
@@ -24,15 +25,24 @@ export class PostgresEvaluationComparisonRepository implements EvaluationCompari
   async saveComparisonIfAbsent(
     comparison: import("@osva/domain").EvaluationComparison,
   ): Promise<"created" | "existing"> {
-    await this.database.db
-      .insert(evaluationComparisons)
-      .values(evaluationComparisonToRow(comparison))
-      .onConflictDoNothing({
-        target: [
-          evaluationComparisons.baselineEvaluationRunId,
-          evaluationComparisons.candidateEvaluationRunId,
+    await this.database.db.transaction(async (tx) => {
+      await lockModelResourceReferences(tx, {
+        workspaceId: comparison.workspaceId,
+        documents: [
+          JSON.stringify(comparison.policySnapshot),
+          JSON.stringify(comparison.pairwiseConfig ?? {}),
         ],
       });
+      await tx
+        .insert(evaluationComparisons)
+        .values(evaluationComparisonToRow(comparison))
+        .onConflictDoNothing({
+          target: [
+            evaluationComparisons.baselineEvaluationRunId,
+            evaluationComparisons.candidateEvaluationRunId,
+          ],
+        });
+    });
 
     const stored = await this.findByRunPair(
       comparison.baselineEvaluationRunId,

@@ -642,7 +642,9 @@ describe("model gateway end-to-end", () => {
             endpoint: {
               baseUrl: `${fakeOpenAI.origin}/v1`,
               allowPrivateNetworks: true,
+              authorizeCredentialUse: true,
             },
+            credentialRef: { key: "OPENAI_API_KEY" },
           },
         },
       );
@@ -784,6 +786,7 @@ describe("model gateway end-to-end", () => {
             endpoint: {
               baseUrl: `${fakeOpenAI.origin}/v1`,
               allowPrivateNetworks: true,
+              authorizeCredentialUse: true,
             },
             credentialRef: { key: "OPENAI_API_KEY" },
           },
@@ -935,6 +938,7 @@ describe("model gateway end-to-end", () => {
         endpoint: {
           baseUrl: `${fakeOpenAI.origin}/v1`,
           allowPrivateNetworks: true,
+          authorizeCredentialUse: true,
         },
         credentialRef: { key: "OPENAI_API_KEY" },
         createdAt: NOW,
@@ -964,6 +968,7 @@ describe("model gateway end-to-end", () => {
             endpoint: {
               baseUrl: `${fakeOpenAI.origin}/v1`,
               allowPrivateNetworks: true,
+              authorizeCredentialUse: true,
             },
             credentialRef: { key: "OPENAI_API_KEY" },
           },
@@ -1250,6 +1255,7 @@ async function runConnectionBoundProviderEndToEnd(
           endpoint: {
             baseUrl: `${fakeProvider.origin}/v1`,
             allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
           },
           credentialRef: { key: options.credentialEnvKey },
         },

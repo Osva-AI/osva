@@ -15,6 +15,8 @@ import {
 } from "@osva/domain";
 
 import type { HumanAuthHttpServices } from "./human-auth-http.js";
+import { logHumanControlPlaneDenial } from "./human-control-plane-denial-log.js";
+import { resolveRequestId } from "./security-request-context.js";
 import { lookupV1RouteAccess } from "./v1-route-human-access-inventory.js";
 
 function readWorkspaceSelector(
@@ -39,8 +41,15 @@ export async function authorizeHumanControlPlaneRequest(
   services: HumanAuthHttpServices,
   principal: HumanSessionRequestPrincipal,
 ): Promise<HumanSessionRequestPrincipal> {
+  const requestId = resolveRequestId();
   const access = lookupV1RouteAccess(method, pathname);
   if (access === undefined) {
+    logHumanControlPlaneDenial({
+      requestId,
+      method,
+      pathname,
+      reason: "human_route_access_unknown",
+    });
     throw new PermissionDeniedError();
   }
 
@@ -50,6 +59,13 @@ export async function authorizeHumanControlPlaneRequest(
     case V1_ROUTE_ACCESS_CLASSES.PUBLIC_AUTHENTICATION:
     case V1_ROUTE_ACCESS_CLASSES.HUMAN_IDENTITY_SESSION:
     case V1_ROUTE_ACCESS_CLASSES.HUMAN_IDENTITY_WORKSPACE:
+      logHumanControlPlaneDenial({
+        requestId,
+        method,
+        pathname,
+        reason: "human_route_class_denied",
+        requiredPermission: access.requiredHumanPermission,
+      });
       throw new PermissionDeniedError();
     case V1_ROUTE_ACCESS_CLASSES.CONTROL_PLANE_WORKSPACE:
       break;
@@ -57,6 +73,12 @@ export async function authorizeHumanControlPlaneRequest(
 
   const permission = access.requiredHumanPermission;
   if (permission === null) {
+    logHumanControlPlaneDenial({
+      requestId,
+      method,
+      pathname,
+      reason: "human_route_permission_unconfigured",
+    });
     throw new PermissionDeniedError();
   }
 
@@ -69,9 +91,28 @@ export async function authorizeHumanControlPlaneRequest(
       userId: principal.userId,
       workspaceSelector: readWorkspaceSelector(request, principal),
     },
-  );
+  ).catch((error) => {
+    if (error instanceof PermissionDeniedError) {
+      logHumanControlPlaneDenial({
+        requestId,
+        method,
+        pathname,
+        reason: "workspace_membership_denied",
+        requiredPermission: permission,
+      });
+    }
+    throw error;
+  });
 
   if (!humanWorkspaceRolePermitsPermission(resolved.role, permission)) {
+    logHumanControlPlaneDenial({
+      requestId,
+      method,
+      pathname,
+      reason: "human_workspace_permission_denied",
+      requiredPermission: permission,
+      effectiveRole: resolved.role,
+    });
     throw new PermissionDeniedError();
   }
 

@@ -358,7 +358,7 @@ export class DiscoverConnectorTools {
     assertStdioConnectorAllowed(version.transport, this.deps.mcpRuntimePolicy);
 
     return this.deps.mcpClientPool.discoverTools(
-      toMcpConnectorExecutionConfig(version),
+      toMcpConnectorExecutionConfig(version, connector.workspaceId),
     );
   }
 }
@@ -397,7 +397,7 @@ export class ImportMcpTools {
     );
 
     const discovered = await this.deps.mcpClientPool.discoverTools(
-      toMcpConnectorExecutionConfig(connectorVersion),
+      toMcpConnectorExecutionConfig(connectorVersion, connector.workspaceId),
     );
     const discoveredByName = new Map(
       discovered.map((tool) => [tool.remoteToolName, tool]),

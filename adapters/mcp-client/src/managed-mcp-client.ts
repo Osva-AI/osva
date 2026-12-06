@@ -171,10 +171,19 @@ export class ManagedMcpClient {
       pinnedFetch,
     } = this.options;
 
+    const secretContext =
+      executionConfig.workspaceId === undefined
+        ? undefined
+        : {
+            workspaceId: executionConfig.workspaceId,
+            purpose: "CONNECTOR" as const,
+          };
+
     if (executionConfig.transport === "STREAMABLE_HTTP") {
       const headers = await resolveConnectorAuthHeaders(
         executionConfig.auth,
         secretResolver,
+        secretContext,
       );
       const config = executionConfig.transportConfig;
       if (!isStreamableHttpTransportConfig(config)) {
@@ -212,7 +221,11 @@ export class ManagedMcpClient {
       );
     }
 
-    const env = await resolveStdioProcessEnvironment(config, secretResolver);
+    const env = await resolveStdioProcessEnvironment(
+      config,
+      secretResolver,
+      secretContext,
+    );
 
     return new StdioClientTransport({
       command: config.command,

@@ -135,8 +135,18 @@ export {
   ModelProviderConnectionBindingError,
   ModelProviderConnectionNotFoundError,
   ModelProviderConnectionVersionNotFoundError,
+  ManagedCredentialNotFoundError,
+  ManagedCredentialVersionNotFoundError,
+  DuplicateManagedCredentialNameError,
+  ManagedCredentialIdempotencyConflictError,
+  ManagedCredentialLifecycleError,
+  CredentialEncryptionUnavailableError,
+  CredentialDecryptionError,
+  ProviderCredentialEndpointRejectedError,
   ModelProfileNotFoundError,
   ModelProfileVersionNotFoundError,
+  ModelResourceArchivedError,
+  ModelResourceDeletionBlockedError,
   ToolNotFoundError,
   ToolVersionNotFoundError,
   RunAttemptNotFoundError,
@@ -171,7 +181,25 @@ export { Workspace, type WorkspaceProps } from "./workspace.js";
 export { Agent, type AgentProps } from "./agent.js";
 export { AgentVersion, type AgentVersionProps } from "./agent-version.js";
 export { Deployment, type DeploymentProps } from "./deployment.js";
-export { ModelProfile, type ModelProfileProps } from "./model-profile.js";
+export {
+  ModelProfile,
+  MODEL_RESOURCE_LIFECYCLE_STATUSES,
+  type ModelProfileProps,
+  type ModelResourceLifecycleStatus,
+} from "./model-profile.js";
+export type {
+  ModelResourceDependencyKind,
+  ModelResourceDependencyReport,
+  ModelResourceDependencySample,
+  ModelResourceRetainedCredential,
+  ModelResourceUsageCount,
+  ModelResourceUsageSummary,
+} from "./model-resource-dependency.js";
+export type {
+  DeleteModelProfileInput,
+  DeleteModelProviderConnectionInput,
+  ModelResourceLifecycle,
+} from "./ports/model-resource-lifecycle.js";
 export { Tool, type ToolProps } from "./tool.js";
 export {
   ModelProfileVersion,
@@ -1059,6 +1087,7 @@ export {
   GetModelProviderConnection,
   GetModelProviderConnectionVersion,
   ListModelProviderConnectionVersions,
+  ListModelProviderConnectionVersionVerifications,
   ListModelProviderConnections,
   TestModelProviderConnectionVersion,
   UpdateModelProviderConnectionMetadata,
@@ -1076,6 +1105,39 @@ export {
   type UpdateModelProviderConnectionMetadataCommand,
 } from "./model-provider-connection-application.js";
 
+export { ManagedCredential } from "./managed-credential.js";
+export { ManagedCredentialVersion } from "./managed-credential-version.js";
+export {
+  ManagedCredentialApplication,
+  type CreateManagedCredentialCommand,
+  type ManagedCredentialApplicationDependencies,
+  type ManagedCredentialMutationResult,
+  type RotateManagedCredentialCommand,
+} from "./managed-credential-application.js";
+export {
+  toManagedCredentialMetadata,
+  toManagedCredentialVersionMetadata,
+} from "./managed-credential-metadata.js";
+export { ResolveManagedProviderCredential } from "./resolve-managed-provider-credential.js";
+export type { ResolveManagedProviderCredentialDependencies } from "./resolve-managed-provider-credential.js";
+export { assertAppendedProviderCredentialBinding } from "./provider-credential-binding.js";
+export type {
+  AppendManagedCredentialVersionInput,
+  AppendManagedCredentialVersionResult,
+  InsertManagedCredentialInput,
+  InsertManagedCredentialResult,
+  ManagedCredentialRecord,
+  ManagedCredentialRepository,
+  SaveManagedCredentialLifecycleInput,
+  SaveManagedCredentialVersionLifecycleInput,
+} from "./ports/managed-credential-repository.js";
+export type {
+  CredentialCiphertext,
+  CredentialDecryptInput,
+  CredentialEncryptInput,
+  CredentialEncryptor,
+} from "./ports/credential-encryptor.js";
+
 export {
   AppendModelProfileVersion,
   CreateModelProfile,
@@ -1083,6 +1145,7 @@ export {
   GetModelProfileVersion,
   ListModelProfiles,
   ListModelProfileVersions,
+  ListModelProfileVersionVerifications,
   UpdateModelProfileMetadata,
   createModelProfileApplication,
   type AppendModelProfileVersionCommand,
@@ -1093,7 +1156,41 @@ export {
   type ModelProfileApplicationDependencies,
   type ModelProfileApplicationIds,
   type UpdateModelProfileMetadataCommand,
+  type ModelProfileVersionVerificationView,
 } from "./model-profile-application.js";
+export type {
+  ModelConnectivityProbeFailureDiagnostics,
+  ModelConnectivityVerificationBinding,
+  ModelConnectivityVerificationDiagnostics,
+  ModelConnectivityVerificationFailureStage,
+  ModelConnectivityVerificationOutcome,
+  ModelProfileVersionVerificationRecord,
+  ModelProviderConnectionTestExecutionResult,
+  ModelProviderConnectionVersionVerificationRecord,
+} from "./model-connectivity-verification.js";
+export {
+  connectivityProbeFailureToVerificationDiagnostics,
+  toModelProviderConnectionTestResult,
+  verificationBindingMatches,
+} from "./model-connectivity-verification.js";
+export { toPublicModelConnectivityVerificationDiagnostics } from "./connectivity-verification-presentation.js";
+export {
+  MODEL_PROVIDER_OPERATOR_FAILURE_KINDS,
+  classifyProviderOperatorFailure,
+  modelErrorCodeFromOperatorKind,
+  parseSanitizedProviderErrorBody,
+  presentModelProviderOperatorFailure,
+  type ClassifyProviderOperatorFailureInput,
+  type ModelProviderOperatorFailureKind,
+  type ModelProviderOperatorFailurePresentation,
+} from "./model-provider-operator-failure.js";
+export type {
+  BeginModelProfileVersionVerificationInput,
+  BeginModelProviderConnectionVersionVerificationInput,
+  CompleteModelProfileVersionVerificationInput,
+  CompleteModelProviderConnectionVersionVerificationInput,
+  ModelConnectivityVerificationRepository,
+} from "./ports/model-connectivity-verification-repository.js";
 export {
   createBatchInferenceApplication,
   BATCH_INFERENCE_API_FORMAT_VERSION,

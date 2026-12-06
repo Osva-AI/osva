@@ -226,6 +226,7 @@ describe("GET /v1/auth/context", () => {
       evaluations: {} as never,
       modelProfiles: {} as never,
       modelProviderConnections: {} as never,
+      managedCredentials: {} as never,
       tools: {} as never,
       runs: {} as never,
       runLiveStream: {} as never,

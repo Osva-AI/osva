@@ -13,6 +13,7 @@ export type {
   ModelProfileMetadataUpdate,
   ModelProfileRepository,
 } from "./model-profile-repository.js";
+export type { ModelConnectivityVerificationRepository } from "./model-connectivity-verification-repository.js";
 export type {
   AppendConnectorVersionInput,
   ConnectorMetadataUpdate,
@@ -23,6 +24,21 @@ export type {
   ModelProviderConnectionMetadataUpdate,
   ModelProviderConnectionRepository,
 } from "./model-provider-connection-repository.js";
+export type {
+  AppendManagedCredentialVersionInput,
+  AppendManagedCredentialVersionResult,
+  InsertManagedCredentialInput,
+  InsertManagedCredentialResult,
+  ManagedCredentialRecord,
+  ManagedCredentialRepository,
+  SaveManagedCredentialLifecycleInput,
+} from "./managed-credential-repository.js";
+export type {
+  CredentialCiphertext,
+  CredentialDecryptInput,
+  CredentialEncryptInput,
+  CredentialEncryptor,
+} from "./credential-encryptor.js";
 export type {
   AppendToolVersionInput,
   ToolMetadataUpdate,

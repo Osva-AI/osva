@@ -26,6 +26,10 @@ import {
 } from "../postgres-errors.js";
 import { agentVersions } from "../schema/agent-versions.js";
 import { agents } from "../schema/agents.js";
+import {
+  lockModelResourceReferences,
+  modelProfileVersionIdsFromManifest,
+} from "./model-resource-locks.js";
 
 export class PostgresAgentRepository implements AgentRepository {
   constructor(private readonly database: Database) {}
@@ -188,6 +192,16 @@ export class PostgresAgentRepository implements AgentRepository {
         .select({ maxVersion: max(agentVersions.version) })
         .from(agentVersions)
         .where(eq(agentVersions.agentId, input.agentId));
+
+      const modelProfileVersionIds = modelProfileVersionIdsFromManifest(
+        input.manifest,
+      );
+      await lockModelResourceReferences(tx, {
+        workspaceId: agentRow.workspaceId,
+        modelProfileVersionIds,
+        rejectMissingModelProfileVersions: modelProfileVersionIds.length > 0,
+        rejectArchivedProfiles: modelProfileVersionIds.length > 0,
+      });
 
       const nextVersion = (aggregate?.maxVersion ?? 0) + 1;
       const agentVersion = AgentVersion.create({
