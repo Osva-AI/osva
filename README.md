@@ -339,9 +339,12 @@ pnpm verify:community-beta   # alias for verify:ci:clean
 ```
 
 `pnpm verify:quick` is the inner development loop. `pnpm verify:ci:clean` is the
-authoritative clean gate. Release-candidate checks live in
+authoritative clean gate. Development verification runs in
+[`.github/workflows/development-verification.yml`](.github/workflows/development-verification.yml);
+explicit release qualification is manual in
 [`.github/workflows/release-readiness.yml`](.github/workflows/release-readiness.yml)
-and `pnpm release:acceptance`. See `docs/engineering/DEVELOPMENT_GATES.md`.
+(`pnpm release:acceptance` uses the strict release distribution gate). See
+`docs/engineering/DEVELOPMENT_GATES.md`.
 
 ## Contributing
 
