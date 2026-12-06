@@ -13,8 +13,7 @@
     "build": "tsc -p tsconfig.json",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
-    "test": "vitest run --config vitest.config.ts",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
     "@osva-ai/contracts": "workspace:*",

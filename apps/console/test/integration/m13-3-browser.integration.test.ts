@@ -14,6 +14,7 @@ import {
 import type { PostgresTestContext } from "../../../../packages/db/test/integration/postgres-harness.js";
 import type { ValkeyTestContext } from "../../../../adapters/bullmq/test/integration/valkey-harness.js";
 import { goToStudioStage } from "./agent-studio-v2-browser-helpers.js";
+import { completeModelsSetupWizardExternalSecret } from "./m12-3-models-browser-helpers.js";
 
 async function loginAndSelectWorkspaceA(
   page: Page,
@@ -93,40 +94,24 @@ describe("M13.3 browser acceptance (no-code Agent Studio)", () => {
         await page.getByTestId("agent-studio-publish-button").isDisabled(),
       ).toBe(true);
 
-      await page.goto(`${stack.consoleOrigin}/models/connections`);
-      await page.fill("#connection-key", "browser-studio-openai");
-      await page.fill("#connection-name", "Studio Fake OpenAI");
-      await page.selectOption("#connection-provider", "OPENAI");
-      await page.getByRole("button", { name: "Create connection" }).click();
-      await page.getByRole("link", { name: "Studio Fake OpenAI" }).click();
-      await page.fill("#connection-endpoint", stack.fakeOpenAI.origin);
-      await page.fill("#connection-credential", "OPENAI_API_KEY");
-      await page.getByLabel("Allow private/loopback networks").check();
-      await page
-        .getByRole("button", { name: "Append version" })
-        .first()
-        .click();
-      const connectionVersionId = (
-        (await (
-          await page.waitForResponse(
-            (response) =>
-              response.request().method() === "POST" &&
-              response.url().includes("/model-provider-connections/") &&
-              response.url().includes("/versions") &&
-              response.status() === 201,
-          )
-        ).json()) as { id: string }
-      ).id;
+      await completeModelsSetupWizardExternalSecret(
+        page,
+        stack.consoleOrigin,
+        stack.fakeOpenAI.origin,
+        {
+          connectionKey: "browser-studio-openai",
+          connectionName: "Studio Fake OpenAI",
+          profileKey: "studio-primary",
+          profileName: "Studio Primary",
+          modelId: "gpt-studio-declarative",
+        },
+      );
 
       await page.goto(`${stack.consoleOrigin}/models`);
-      await page.fill("#model-profile-key", "studio-primary");
-      await page.fill("#model-profile-name", "Studio Primary");
-      await page.getByRole("button", { name: "Create profile" }).click();
+      await page.getByRole("link", { name: "Studio Primary" }).waitFor({
+        timeout: 30_000,
+      });
       await page.getByRole("link", { name: "Studio Primary" }).click();
-      await page.fill("#model-profile-model", "gpt-studio-declarative");
-      await page.getByText("Advanced: paste connection version ID").click();
-      await page.fill("#model-profile-connection-version", connectionVersionId);
-      await page.getByRole("button", { name: "Append version" }).click();
       await page.getByRole("cell", { name: "gpt-studio-declarative" }).waitFor({
         timeout: 30_000,
       });

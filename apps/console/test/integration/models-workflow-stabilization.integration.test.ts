@@ -1231,7 +1231,9 @@ describe("Models workflow stabilization — browser (Playwright + M12.3 stack)",
           .getByRole("button", { name: "Finish without testing" })
           .waitFor({ timeout: 120_000 });
         await page.getByRole("button", { name: "Test connection" }).click();
-        await page.getByText("Test passed").waitFor({ timeout: 120_000 });
+        await page.getByText("Model connection verified").waitFor({
+          timeout: 120_000,
+        });
         await captureStabilizationEvidence(
           page,
           "journey-a-browser-managed-setup.png",
