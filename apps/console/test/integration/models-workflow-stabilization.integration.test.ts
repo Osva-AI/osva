@@ -17,11 +17,15 @@ import {
 import type { PostgresTestContext } from "../../../../packages/db/test/integration/postgres-harness.js";
 import type { ValkeyTestContext } from "../../../../adapters/bullmq/test/integration/valkey-harness.js";
 import {
+  attachStabilizationPageDiagnostics,
   captureStabilizationEvidence,
+  closeModelsDeleteDialog,
   closeRowMenuWithEscape,
+  expectBlockedModelsDeleteDialog,
   launchStabilizationChromium,
   loginStabilizationOperator,
   openRowMoreMenu,
+  selectProviderModelCombobox,
   STABILIZATION_EVIDENCE_DIR,
 } from "./models-workflow-stabilization-browser-helpers.js";
 
@@ -865,15 +869,42 @@ describe("Models workflow stabilization — browser (Playwright + M12.3 stack)",
         await page.getByRole("button", { name: "More actions" }).click();
         await page.getByRole("menu").waitFor({ state: "visible" });
         await page.getByRole("menuitem", { name: "Delete" }).click();
-        await page.getByTestId("models-delete-dialog").waitFor();
-        await page
-          .getByText("cannot be deleted because it is still referenced")
-          .waitFor({ timeout: 30_000 });
+        const depsBefore = await consoleJson(
+          stack,
+          stack.workspaceA,
+          `/api/v1/model-profiles/${encodeURIComponent(profileId)}/dependencies`,
+        );
+        expect(depsBefore.status).toBe(200);
+        const depReport = depsBefore.body as {
+          currentCount: number;
+          historicalCount: number;
+          deletable: boolean;
+          samples: Array<{ kind: string; label?: string }>;
+        };
+        expect(depReport.deletable).toBe(false);
+        expect(depReport.currentCount).toBeGreaterThan(0);
+
+        await expectBlockedModelsDeleteDialog(page, "model");
+        const blockedDialog = page.getByTestId("models-delete-dialog");
+        await expect
+          .poll(
+            async () =>
+              (await blockedDialog
+                .locator(".models-confirmation-count")
+                .first()
+                .textContent()) ?? "",
+            { timeout: 15_000 },
+          )
+          .toContain(String(depReport.currentCount));
+        await blockedDialog
+          .getByRole("link")
+          .filter({ hasText: /Block Del/i })
+          .waitFor({ timeout: 15_000 });
         await captureStabilizationEvidence(
           page,
           "journey-g-blocked-delete.png",
         );
-        await page.getByRole("button", { name: "Close" }).click();
+        await closeModelsDeleteDialog(page);
       } finally {
         await browser.close();
       }
@@ -1078,6 +1109,15 @@ describe("Models workflow stabilization — browser (Playwright + M12.3 stack)",
         },
       );
 
+      const versionsBefore = await consoleJson(
+        stack,
+        stack.workspaceA,
+        `/api/v1/model-profiles/${encodeURIComponent(profileId)}/versions`,
+      );
+      const versionCountBefore = (
+        versionsBefore.body as { versions: unknown[] }
+      ).versions.length;
+
       const browser = await chromium.launch({ headless: true });
       try {
         const page = await browser.newPage();
@@ -1087,18 +1127,55 @@ describe("Models workflow stabilization — browser (Playwright + M12.3 stack)",
           .getByRole("button", { name: "Update configuration" })
           .click();
         await page.getByTestId("models-profile-update-dialog").waitFor();
-        const modelCombobox = page.getByRole("combobox", { name: "AI model" });
-        await modelCombobox.waitFor({ timeout: 60_000 });
-        await modelCombobox.click();
-        await modelCombobox.fill("gpt-d-2");
+        await selectProviderModelCombobox(page, "gpt-d-2");
         await page.getByRole("button", { name: "Test connection" }).click();
+        await page.getByText("Model connection verified").waitFor({
+          timeout: 120_000,
+        });
+
+        const afterDraftTest = await consoleJson(
+          stack,
+          stack.workspaceA,
+          `/api/v1/model-profiles/${encodeURIComponent(profileId)}/versions`,
+        );
+        expect(
+          (afterDraftTest.body as { versions: unknown[] }).versions.length,
+        ).toBe(versionCountBefore);
+
         await page
           .getByRole("button", { name: "Save configuration" })
           .waitFor({ timeout: 120_000 });
         await page.getByRole("button", { name: "Save configuration" }).click();
         await page
-          .getByText("Connectivity verified")
+          .getByText(/Connectivity verified for this version/i)
           .waitFor({ timeout: 120_000 });
+
+        const afterSave = await consoleJson(
+          stack,
+          stack.workspaceA,
+          `/api/v1/model-profiles/${encodeURIComponent(profileId)}/versions`,
+        );
+        const savedVersions = (
+          afterSave.body as {
+            versions: Array<{
+              id: string;
+              model: string;
+              version: number;
+              verification?: {
+                outcome?: string;
+                appliesToCurrentBinding?: boolean;
+              };
+            }>;
+          }
+        ).versions;
+        expect(savedVersions.length).toBe(versionCountBefore + 1);
+        const latest = savedVersions.reduce((best, row) =>
+          row.version > best.version ? row : best,
+        );
+        expect(latest.model).toBe("gpt-d-2");
+        expect(latest.verification?.outcome).toBe("READY");
+        expect(latest.verification?.appliesToCurrentBinding).toBe(true);
+
         await captureStabilizationEvidence(page, "journey-d-update-dialog.png");
       } finally {
         await browser.close();
@@ -1138,27 +1215,90 @@ describe("Models workflow stabilization — browser (Playwright + M12.3 stack)",
         },
       );
 
+      const connectionVersionsBefore = await consoleJson(
+        stack,
+        stack.workspaceA,
+        `/api/v1/model-provider-connections/${encodeURIComponent(seeded.connectionId)}/versions`,
+      );
+      const connVersionCountBefore = (
+        connectionVersionsBefore.body as { versions: unknown[] }
+      ).versions.length;
+      const priorConnVersion = (
+        connectionVersionsBefore.body as {
+          versions: Array<{
+            id: string;
+            endpoint?: { baseUrl?: string; allowPrivateNetworks?: boolean };
+            credential?: {
+              credentialId?: string;
+              credentialVersionId?: string;
+            };
+          }>;
+        }
+      ).versions.find((row) => row.id === pinnedVersionId);
+      expect(priorConnVersion?.endpoint?.baseUrl).toBe(stack.fakeOpenAI.origin);
+
       const browser = await chromium.launch({ headless: true });
       try {
         const page = await browser.newPage();
+        const { pageErrors } = attachStabilizationPageDiagnostics(page);
         await loginStabilizationOperator(page, stack.consoleOrigin);
         await page.goto(
           `${stack.consoleOrigin}/models/connections/${seeded.connectionId}`,
         );
+        await page
+          .getByTestId("models-connection-detail-page")
+          .waitFor({ timeout: 30_000 });
+        expect(pageErrors).toEqual([]);
         await page.getByRole("button", { name: "Update connection" }).click();
-        await page.getByTestId("models-connection-update-form").waitFor();
+        await page.getByTestId("models-connection-update-dialog").waitFor();
         await page.fill(
           "#connection-api-key",
           `sk-browser-rotated-${Date.now()}`,
         );
         await page.getByRole("button", { name: "Save new version" }).click();
-        await page.getByTestId("models-connection-update-form").waitFor({
+        await page.getByTestId("models-connection-update-dialog").waitFor({
           state: "hidden",
           timeout: 30_000,
         });
+        expect(pageErrors).toEqual([]);
       } finally {
         await browser.close();
       }
+
+      const connectionVersionsAfter = await consoleJson(
+        stack,
+        stack.workspaceA,
+        `/api/v1/model-provider-connections/${encodeURIComponent(seeded.connectionId)}/versions`,
+      );
+      const connRows = (
+        connectionVersionsAfter.body as {
+          versions: Array<{
+            version: number;
+            endpoint?: { baseUrl?: string; allowPrivateNetworks?: boolean };
+            credential?: {
+              credentialId?: string;
+              credentialVersionId?: string;
+            };
+          }>;
+        }
+      ).versions;
+      expect(connRows.length).toBe(connVersionCountBefore + 1);
+      const latestConn = connRows.reduce((best, row) =>
+        row.version > best.version ? row : best,
+      );
+      expect(latestConn.endpoint?.baseUrl).toBe(stack.fakeOpenAI.origin);
+      expect(latestConn.endpoint?.allowPrivateNetworks).toBe(true);
+      expect(latestConn.credential?.credentialId).toBe(seeded.credentialId);
+      expect(latestConn.credential?.credentialVersionId).not.toBe(
+        seeded.credentialVersionId,
+      );
+      const priorCredentialVersionId = seeded.credentialVersionId;
+      expect(
+        connRows.some(
+          (row) =>
+            row.credential?.credentialVersionId === priorCredentialVersionId,
+        ),
+      ).toBe(true);
 
       const versions = await consoleJson(
         stack,
@@ -1297,21 +1437,24 @@ describe("Models workflow stabilization — browser (Playwright + M12.3 stack)",
       const browser = await chromium.launch({ headless: true });
       try {
         const page = await browser.newPage();
+        const { pageErrors } = attachStabilizationPageDiagnostics(page);
         await loginStabilizationOperator(page, stack.consoleOrigin);
         await page.goto(
           `${stack.consoleOrigin}/models/connections/${seeded.connectionId}`,
         );
+        await page
+          .getByTestId("models-connection-detail-page")
+          .waitFor({ timeout: 30_000 });
+        expect(pageErrors).toEqual([]);
         await page.getByRole("button", { name: "More actions" }).click();
         await page.getByRole("menuitem", { name: "Delete" }).click();
-        await page.getByTestId("models-delete-dialog").waitFor();
-        await page
-          .getByText("cannot be deleted because it is still referenced")
-          .waitFor({ timeout: 30_000 });
+        await expectBlockedModelsDeleteDialog(page, "connection");
         await captureStabilizationEvidence(
           page,
           "journey-g-connection-blocked-delete.png",
         );
-        await page.getByRole("button", { name: "Close" }).click();
+        await closeModelsDeleteDialog(page);
+        expect(pageErrors).toEqual([]);
       } finally {
         await browser.close();
       }
@@ -1497,8 +1640,12 @@ describe("Models workflow stabilization — browser (Playwright + M12.3 stack)",
           await page.getByRole("button", { name: "Cancel" }).click();
           await openRowMoreMenu(page, index);
           await page.getByRole("menuitem", { name: "Delete" }).click();
-          await page.getByTestId("models-delete-dialog").waitFor();
-          await page.getByRole("button", { name: "Close" }).click();
+          const deleteDialog = page.getByTestId("models-delete-dialog");
+          await deleteDialog.waitFor();
+          await deleteDialog
+            .getByRole("button", { name: "Cancel", exact: true })
+            .click();
+          await deleteDialog.waitFor({ state: "hidden", timeout: 30_000 });
           await closeRowMenuWithEscape(page);
         }
         await captureStabilizationEvidence(
@@ -1520,8 +1667,13 @@ describe("Models workflow stabilization — browser (Playwright + M12.3 stack)",
           await page.getByRole("button", { name: "Cancel" }).click();
           await openRowMoreMenu(page, index);
           await page.getByRole("menuitem", { name: "Delete" }).click();
-          await page.getByTestId("models-delete-dialog").waitFor();
-          await page.getByRole("button", { name: "Close" }).click();
+          const deleteDialog = page.getByTestId("models-delete-dialog");
+          await deleteDialog.waitFor();
+          await deleteDialog
+            .getByRole("button", { name: "Cancel", exact: true })
+            .click();
+          await deleteDialog.waitFor({ state: "hidden", timeout: 30_000 });
+          await closeRowMenuWithEscape(page);
         }
         await captureStabilizationEvidence(
           page,

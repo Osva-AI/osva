@@ -18,6 +18,37 @@ import { ModelsFormDialog } from "./models-form-dialog";
 import { Button } from "../ui/button";
 import { TextField } from "../ui/field";
 
+export function endpointForAppend(input: {
+  readonly latestVersion: ModelProviderConnectionVersionResource | undefined;
+  readonly baseUrlInput: string;
+  readonly allowPrivateInput: boolean;
+}):
+  | {
+      readonly baseUrl: string;
+      readonly allowPrivateNetworks: boolean;
+      readonly authorizeCredentialUse: boolean;
+    }
+  | undefined {
+  const edited = input.baseUrlInput.trim();
+  if (edited.length > 0) {
+    return {
+      baseUrl: edited,
+      allowPrivateNetworks: input.allowPrivateInput,
+      authorizeCredentialUse: true,
+    };
+  }
+  const existing = input.latestVersion?.endpoint?.baseUrl?.trim();
+  if (existing === undefined || existing.length === 0) {
+    return undefined;
+  }
+  return {
+    baseUrl: existing,
+    allowPrivateNetworks:
+      input.latestVersion?.endpoint?.allowPrivateNetworks ?? false,
+    authorizeCredentialUse: true,
+  };
+}
+
 export function ModelConnectionUpdateDialog(props: {
   readonly open: boolean;
   readonly connectionId: string;
@@ -60,6 +91,9 @@ export function ModelConnectionUpdateDialog(props: {
     setReplacementKey("");
     setCredentialKey("");
     setBaseUrl("");
+    setAllowPrivate(
+      props.latestVersion?.endpoint?.allowPrivateNetworks === true,
+    );
     setMessage(undefined);
     setShowKey(false);
     savedRotationRef.current = undefined;
@@ -69,10 +103,21 @@ export function ModelConnectionUpdateDialog(props: {
     if (props.focusApiKey) {
       requestAnimationFrame(() => keyInputRef.current?.focus());
     }
-  }, [props.focusApiKey, props.latestVersion?.credential?.source, props.open]);
+  }, [
+    props.focusApiKey,
+    props.latestVersion?.credential?.source,
+    props.latestVersion?.endpoint?.allowPrivateNetworks,
+    props.open,
+  ]);
 
   async function save(): Promise<void> {
     setMessage(undefined);
+    const appendEndpoint = endpointForAppend({
+      latestVersion: props.latestVersion,
+      baseUrlInput: baseUrl,
+      allowPrivateInput: allowPrivate,
+    });
+    const approvedEndpoint = appendEndpoint?.baseUrl;
     let credentialRef:
       | {
           readonly key: string;
@@ -107,10 +152,11 @@ export function ModelConnectionUpdateDialog(props: {
                     body: JSON.stringify({
                       secret: replacementKey.trim(),
                       idempotencyKey: rotationAttemptRef.current,
-                      ...(baseUrl.trim().length > 0
+                      ...(approvedEndpoint !== undefined &&
+                      approvedEndpoint.length > 0
                         ? {
                             allowsCustomEndpoints: true,
-                            approvedCustomEndpoint: baseUrl.trim(),
+                            approvedCustomEndpoint: approvedEndpoint,
                           }
                         : {}),
                     }),
@@ -131,10 +177,11 @@ export function ModelConnectionUpdateDialog(props: {
                       provider: props.provider,
                       secret: replacementKey.trim(),
                       idempotencyKey: rotationAttemptRef.current,
-                      ...(baseUrl.trim().length > 0
+                      ...(approvedEndpoint !== undefined &&
+                      approvedEndpoint.length > 0
                         ? {
                             allowsCustomEndpoints: true,
-                            approvedCustomEndpoint: baseUrl.trim(),
+                            approvedCustomEndpoint: approvedEndpoint,
                           }
                         : {}),
                     }),
@@ -160,15 +207,7 @@ export function ModelConnectionUpdateDialog(props: {
     }
 
     const created = await appendMutation.mutateAsync({
-      ...(baseUrl.trim().length > 0
-        ? {
-            endpoint: {
-              baseUrl: baseUrl.trim(),
-              allowPrivateNetworks: allowPrivate,
-              authorizeCredentialUse: true,
-            },
-          }
-        : {}),
+      ...(appendEndpoint !== undefined ? { endpoint: appendEndpoint } : {}),
       ...(credentialRef !== undefined ? { credentialRef } : {}),
     });
     setMessage(

@@ -59,10 +59,6 @@ export function ModelConnectionsPage() {
     [versionsOverviewQuery.data],
   );
 
-  if (workspaceId === undefined) {
-    return <LoadingBlock label="Select a workspace to manage connections." />;
-  }
-
   const allConnections = connectionsQuery.data?.connections ?? [];
   const connections = allConnections.filter((connection) => {
     const lifecycleStatus = connection.status ?? "ACTIVE";
@@ -120,6 +116,10 @@ export function ModelConnectionsPage() {
       }),
     [connectionVersionsMap, connections, usageQuery.data],
   );
+
+  if (workspaceId === undefined) {
+    return <LoadingBlock label="Select a workspace to manage connections." />;
+  }
 
   function openSetup(resume?: ModelSetupResumeState): void {
     setSetupResume(resume);

@@ -79,6 +79,9 @@ export function ModelProfileUpdateDialog(props: {
   const [savedVersion, setSavedVersion] = useState<
     ModelProfileVersionResource | undefined
   >();
+  const [savedPersistedVerification, setSavedPersistedVerification] = useState<
+    "none" | "ready" | "failed"
+  >("none");
   const [statusMessage, setStatusMessage] = useState<string | undefined>();
 
   const connectionsQuery = useModelProviderConnectionsListQuery();
@@ -160,6 +163,7 @@ export function ModelProfileUpdateDialog(props: {
     );
     setDraftTest({ kind: "none" });
     setSavedVersion(undefined);
+    setSavedPersistedVerification("none");
     setStatusMessage(undefined);
   }, [props.open, props.latestVersion]);
 
@@ -240,6 +244,7 @@ export function ModelProfileUpdateDialog(props: {
       return;
     }
     setStatusMessage(undefined);
+    setSavedPersistedVerification("none");
     try {
       const created =
         matchesLatestSaved && props.latestVersion !== undefined
@@ -252,16 +257,36 @@ export function ModelProfileUpdateDialog(props: {
       if (!matchesLatestSaved) {
         props.onSaved();
       }
+      let persistedReady = false;
       if (draftPassed && canExecute) {
-        await testMutation.mutateAsync({
+        const persisted = await testMutation.mutateAsync({
           modelProfileVersionId: created.id,
         });
         props.onSaved();
+        persistedReady = persisted.status === "READY";
+        setSavedPersistedVerification(persistedReady ? "ready" : "failed");
+        if (!persistedReady) {
+          const guidance = describeModelConnectivityResult({
+            status: persisted.status,
+            code: persisted.code,
+          });
+          setSavedVersion(created);
+          setStatusMessage(
+            `Saved configuration version ${String(created.version)}, but connectivity verification did not succeed.`,
+          );
+          setDraftTest({
+            kind: "failed",
+            candidateKey,
+            checkedAt: persisted.checkedAt,
+            guidance,
+          });
+          return;
+        }
       }
       setSavedVersion(created);
       setStatusMessage(
         `Saved configuration version ${String(created.version)}.${
-          draftPassed
+          persistedReady
             ? " Connectivity verified for this version."
             : " Run a connectivity test when you are ready."
         }`,
@@ -280,6 +305,7 @@ export function ModelProfileUpdateDialog(props: {
       return;
     }
     setStatusMessage(undefined);
+    setSavedPersistedVerification("none");
     try {
       const created =
         matchesLatestSaved && props.latestVersion !== undefined
@@ -293,6 +319,7 @@ export function ModelProfileUpdateDialog(props: {
         props.onSaved();
       }
       setSavedVersion(created);
+      setSavedPersistedVerification("none");
       setStatusMessage(
         `Saved configuration version ${String(created.version)} without verification.`,
       );
@@ -307,13 +334,19 @@ export function ModelProfileUpdateDialog(props: {
 
   const panelOutcome = testMutation.isPending
     ? "testing"
-    : savedVersion !== undefined || latestVerifiedReady
-      ? "passed"
-      : draftPassed
+    : savedVersion !== undefined
+      ? savedPersistedVerification === "ready"
         ? "passed"
-        : draftFailed
+        : savedPersistedVerification === "failed"
           ? "failed"
-          : "not_tested";
+          : "not_tested"
+      : latestVerifiedReady && matchesLatestSaved
+        ? "passed"
+        : draftPassed
+          ? "passed"
+          : draftFailed
+            ? "failed"
+            : "not_tested";
 
   const panelGuidance =
     draftTestCurrent && draftTest.guidance !== undefined

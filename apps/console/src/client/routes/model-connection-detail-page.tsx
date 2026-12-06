@@ -83,6 +83,7 @@ export function ModelConnectionDetailPage() {
     focusUsageSection,
     focusManagementSection,
   } = useModelDetailSectionFocus();
+  const runInferenceTestRef = useRef<(() => void) | null>(null);
 
   const canWrite =
     authQuery.data !== undefined &&
@@ -179,8 +180,6 @@ export function ModelConnectionDetailPage() {
     setFocusApiKeyOnOpen(focusKey);
     setShowUpdateForm(true);
   }
-
-  const runInferenceTestRef = useRef<(() => void) | null>(null);
 
   function handleConnectivityAction(
     action: ModelProviderOperatorActionId,

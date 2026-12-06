@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { expect } from "vitest";
 import type { Page } from "playwright";
 
 import { HUMAN_PASSWORD, OPERATOR_EMAIL } from "./m12-3-harness.js";
@@ -85,4 +86,63 @@ export async function openRowMoreMenu(
 export async function closeRowMenuWithEscape(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
   await page.getByRole("menu").waitFor({ state: "hidden", timeout: 10_000 });
+}
+
+export function attachStabilizationPageDiagnostics(page: Page): {
+  readonly pageErrors: string[];
+} {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => {
+    pageErrors.push(error.message);
+  });
+  return { pageErrors };
+}
+
+export async function selectProviderModelCombobox(
+  page: Page,
+  modelId: string,
+): Promise<void> {
+  const modelCombobox = page.getByRole("combobox", { name: "AI model" });
+  await modelCombobox.waitFor({ timeout: 60_000 });
+  await page
+    .getByText("Loading models…")
+    .waitFor({ state: "hidden", timeout: 120_000 })
+    .catch(() => undefined);
+  await modelCombobox.click();
+  await modelCombobox.fill(modelId);
+  const option = page.getByRole("option", { name: modelId, exact: true });
+  await option.waitFor({ state: "visible", timeout: 30_000 });
+  await option.click();
+}
+
+export async function expectBlockedModelsDeleteDialog(
+  page: Page,
+  kind: "model" | "connection",
+): Promise<void> {
+  const dialog = page.getByTestId("models-delete-dialog");
+  await dialog.waitFor({ timeout: 30_000 });
+  await dialog
+    .getByRole("heading", {
+      name: kind === "model" ? "Model is in use" : "Connection is in use",
+    })
+    .waitFor();
+  await dialog
+    .getByText(/cannot be deleted because other resources depend on it/i)
+    .waitFor();
+  await dialog.getByText("Current references").waitFor();
+  await dialog.getByText("Historical references").waitFor();
+  await dialog.getByText("Dependent resources").waitFor();
+  expect(
+    await dialog
+      .getByRole("button", {
+        name: kind === "model" ? "Delete model" : "Delete connection",
+      })
+      .count(),
+  ).toBe(0);
+}
+
+export async function closeModelsDeleteDialog(page: Page): Promise<void> {
+  const dialog = page.getByTestId("models-delete-dialog");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await dialog.waitFor({ state: "hidden", timeout: 30_000 });
 }

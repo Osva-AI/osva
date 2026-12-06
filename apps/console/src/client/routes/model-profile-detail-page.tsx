@@ -86,15 +86,6 @@ export function ModelProfileDetailPage() {
     roleCanAdminControlPlaneResources(authQuery.data.role);
   const dependenciesQuery = useModelProfileDependenciesQuery(modelProfileId);
 
-  if (modelProfileId === undefined) {
-    return (
-      <ErrorState
-        title="Invalid route"
-        error={new Error("Missing modelProfileId.")}
-      />
-    );
-  }
-
   const profile = profilesQuery.data?.modelProfiles.find(
     (item) => item.id === modelProfileId,
   );
@@ -166,6 +157,15 @@ export function ModelProfileDetailPage() {
     connectionIdForVersion ?? "",
     connectionVersionId,
   );
+
+  if (modelProfileId === undefined) {
+    return (
+      <ErrorState
+        title="Invalid route"
+        error={new Error("Missing modelProfileId.")}
+      />
+    );
+  }
 
   const showCompleteSetup =
     configurationStatus !== "configured" && canWrite && profile !== undefined;
