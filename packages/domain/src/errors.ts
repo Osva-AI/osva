@@ -1,3 +1,4 @@
+import type { ModelResourceDependencyReport } from "./model-resource-dependency.js";
 import type {
   AgentId,
   AgentVersionId,
@@ -19,6 +20,8 @@ import type {
   ModelProfileVersionId,
   ModelProviderConnectionId,
   ModelProviderConnectionVersionId,
+  ManagedCredentialId,
+  ManagedCredentialVersionId,
   RunAttemptId,
   RunAttemptState,
   RunId,
@@ -130,6 +133,30 @@ export class ModelProfileNotFoundError extends DomainError {
   constructor(modelProfileId: ModelProfileId) {
     super(`ModelProfile ${modelProfileId} was not found.`);
     this.modelProfileId = modelProfileId;
+  }
+}
+
+export class ModelResourceArchivedError extends DomainInvariantError {}
+
+export class ModelResourceDeletionBlockedError extends DomainError {
+  readonly resourceKind: "model_profile" | "model_provider_connection";
+  readonly resourceId: string;
+  readonly report: ModelResourceDependencyReport;
+
+  constructor(
+    resourceKind: "model_profile" | "model_provider_connection",
+    resourceId: string,
+    name: string,
+    report: ModelResourceDependencyReport,
+  ) {
+    super(
+      resourceKind === "model_profile"
+        ? `${name} cannot be deleted because it is still in use.`
+        : `${name} cannot be deleted because it is still in use.`,
+    );
+    this.resourceKind = resourceKind;
+    this.resourceId = resourceId;
+    this.report = report;
   }
 }
 
@@ -253,6 +280,67 @@ export class DuplicateModelProviderConnectionKeyError extends DomainInvariantErr
 export class ModelProviderConnectionBindingError extends DomainInvariantError {
   constructor(message: string) {
     super(message);
+  }
+}
+
+export class ManagedCredentialNotFoundError extends DomainError {
+  readonly credentialId: ManagedCredentialId;
+
+  constructor(credentialId: ManagedCredentialId) {
+    super(`ManagedCredential ${credentialId} was not found.`);
+    this.credentialId = credentialId;
+  }
+}
+
+export class ManagedCredentialVersionNotFoundError extends DomainError {
+  readonly credentialVersionId: ManagedCredentialVersionId;
+
+  constructor(credentialVersionId: ManagedCredentialVersionId) {
+    super(`ManagedCredentialVersion ${credentialVersionId} was not found.`);
+    this.credentialVersionId = credentialVersionId;
+  }
+}
+
+export class DuplicateManagedCredentialNameError extends DomainError {
+  readonly workspaceId: WorkspaceId;
+
+  constructor(workspaceId: WorkspaceId) {
+    super(
+      `A managed credential with that name already exists in workspace '${workspaceId}'.`,
+    );
+    this.workspaceId = workspaceId;
+  }
+}
+
+export class ManagedCredentialIdempotencyConflictError extends DomainError {
+  constructor() {
+    super(
+      "The idempotency key was already used for a different managed credential request.",
+    );
+  }
+}
+
+export class ManagedCredentialLifecycleError extends DomainInvariantError {
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+export class CredentialEncryptionUnavailableError extends DomainError {
+  constructor() {
+    super("Managed credential encryption is not configured.");
+  }
+}
+
+export class CredentialDecryptionError extends DomainError {
+  constructor() {
+    super("Managed credential ciphertext could not be authenticated.");
+  }
+}
+
+export class ProviderCredentialEndpointRejectedError extends DomainError {
+  constructor() {
+    super("The provider credential is not authorized for this endpoint.");
   }
 }
 

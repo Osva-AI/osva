@@ -41,8 +41,9 @@ describe("Anthropic connection workspace header", () => {
         baseUrl: server.origin,
         anthropicWorkspaceId: "wrkspc_01ConnectionBound01",
         allowPrivateNetworks: true,
+        authorizeCredentialUse: true,
       },
-      credentialRef: undefined,
+      credentialRef: { key: "ANTHROPIC_API_KEY" },
       createdAt: new Date(),
     };
     const connection: ModelProviderConnection = {
@@ -83,6 +84,17 @@ describe("Anthropic connection workspace header", () => {
       },
       legacyProviders: {},
       policy: { envApiKeys: { ANTHROPIC: "env-fallback-key" } },
+      externalSecretAuthorization: {
+        grants: [
+          {
+            workspaceId,
+            purpose: "MODEL_PROVIDER",
+            provider: "ANTHROPIC",
+            envName: "ANTHROPIC_API_KEY",
+          },
+        ],
+        legacyUnscoped: false,
+      },
     });
 
     const adapter = await resolver.resolveForModelProfileVersion({

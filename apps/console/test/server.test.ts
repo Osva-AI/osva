@@ -121,6 +121,35 @@ function createMockClient(
     appendModelProfileVersion: async () => {
       throw new Error("not implemented");
     },
+    updateModelProfile: async () => {
+      throw new Error("not implemented");
+    },
+    archiveModelProfile: async () => {
+      throw new Error("not implemented");
+    },
+    restoreModelProfile: async () => {
+      throw new Error("not implemented");
+    },
+    deleteModelProfile: async () => {
+      throw new Error("not implemented");
+    },
+    getModelProfileDependencies: async () => ({
+      data: {
+        complete: true,
+        currentCount: 0,
+        historicalCount: 0,
+        deletable: true,
+        samples: [],
+        retainedCredentials: [],
+      },
+    }),
+    getModelResourceUsage: async () => ({
+      data: {
+        complete: true,
+        modelProfiles: [],
+        modelProviderConnections: [],
+      },
+    }),
     listInferenceBudgetPolicies: async () => ({ data: { policies: [] } }),
     createInferenceBudgetPolicy: async () => {
       throw new Error("not implemented");
@@ -182,6 +211,60 @@ function createMockClient(
       throw new Error("not implemented");
     },
     testModelProviderConnectionVersion: async () => {
+      throw new Error("not implemented");
+    },
+    updateModelProviderConnection: async () => {
+      throw new Error("not implemented");
+    },
+    archiveModelProviderConnection: async () => {
+      throw new Error("not implemented");
+    },
+    restoreModelProviderConnection: async () => {
+      throw new Error("not implemented");
+    },
+    deleteModelProviderConnection: async () => {
+      throw new Error("not implemented");
+    },
+    getModelProviderConnectionDependencies: async () => ({
+      data: {
+        complete: true,
+        currentCount: 0,
+        historicalCount: 0,
+        deletable: true,
+        samples: [],
+        retainedCredentials: [],
+      },
+    }),
+    listProviderModels: async () => ({
+      data: {
+        provider: "OPENAI",
+        models: [],
+        truncated: false,
+        catalogVerified: true,
+        inferenceVerified: false,
+        fetchedAt: "2026-01-01T00:00:00.000Z",
+      },
+    }),
+    listManagedCredentials: async () => ({ data: { credentials: [] } }),
+    getManagedCredential: async () => {
+      throw new Error("not implemented");
+    },
+    createManagedCredential: async () => {
+      throw new Error("not implemented");
+    },
+    rotateManagedCredential: async () => {
+      throw new Error("not implemented");
+    },
+    disableManagedCredential: async () => {
+      throw new Error("not implemented");
+    },
+    revokeManagedCredential: async () => {
+      throw new Error("not implemented");
+    },
+    revokeManagedCredentialVersion: async () => {
+      throw new Error("not implemented");
+    },
+    enableManagedCredential: async () => {
       throw new Error("not implemented");
     },
     listTools: async () => ({ data: { tools: [] } }),

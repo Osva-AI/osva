@@ -54,7 +54,7 @@ describe("M18.1B browser acceptance (UI foundations)", () => {
         waitUntil: "networkidle",
       });
       await page
-        .getByRole("heading", { name: "Provider connections", level: 1 })
+        .getByRole("heading", { name: "AI providers", level: 1 })
         .waitFor();
       await capture("desktop-dark-model-connection-form.png", page);
 

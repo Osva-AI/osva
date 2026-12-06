@@ -19,6 +19,8 @@ export function modelProviderConnectionToRow(
     key: connection.key,
     name: connection.name,
     provider: connection.provider,
+    status: connection.status,
+    archivedAt: connection.archivedAt ?? null,
     createdAt: connection.createdAt,
     updatedAt: connection.updatedAt,
   };
@@ -33,6 +35,11 @@ export function modelProviderConnectionFromRow(
     key: row.key,
     name: row.name,
     provider: row.provider as ModelProvider,
+    status: row.status === "ARCHIVED" ? "ARCHIVED" : "ACTIVE",
+    archivedAt:
+      row.archivedAt === null || row.archivedAt === undefined
+        ? undefined
+        : toDomainDate(row.archivedAt),
     createdAt: toDomainDate(row.createdAt),
     updatedAt: toDomainDate(row.updatedAt),
   });

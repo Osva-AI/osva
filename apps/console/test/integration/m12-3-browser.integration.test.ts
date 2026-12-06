@@ -11,13 +11,12 @@ import {
   startM12_3Infra,
   stopM12_3Infra,
   waitForRunSucceeded,
-  HUMAN_PASSWORD,
-  OPERATOR_EMAIL,
 } from "./m12-3-harness.js";
 import type { PostgresTestContext } from "../../../../packages/db/test/integration/postgres-harness.js";
 import type { ValkeyTestContext } from "../../../../adapters/bullmq/test/integration/valkey-harness.js";
 import { pollUntil } from "./poll-deadline.js";
-import { waitForOverview } from "./m18-1a-browser-helpers.js";
+import { completeModelsSetupWizardExternalSecret } from "./m12-3-models-browser-helpers.js";
+import { loginStabilizationOperator } from "./models-workflow-stabilization-browser-helpers.js";
 
 function runStepTimelineHeading(kind: string): string {
   switch (kind) {
@@ -28,33 +27,6 @@ function runStepTimelineHeading(kind: string): string {
     default:
       return kind.replaceAll("_", " ");
   }
-}
-
-async function loginAndSelectWorkspaceA(
-  page: Page,
-  consoleOrigin: string,
-): Promise<void> {
-  await page.goto(`${consoleOrigin}/login`);
-  await page.fill('input[type="email"]', OPERATOR_EMAIL);
-  await page.fill('input[type="password"]', HUMAN_PASSWORD);
-  await page.click('button[type="submit"]');
-  await page.waitForURL(/\/(select-workspace|overview)/, { timeout: 60_000 });
-
-  if (page.url().includes("/select-workspace")) {
-    await page
-      .locator(".workspace-select-list button")
-      .filter({ hasText: "ws-m12-3-a" })
-      .click();
-    await page.waitForURL(/\/overview/, { timeout: 30_000 });
-  }
-
-  await waitForOverview(page);
-  await page.getByRole("navigation", { name: "Location" }).waitFor({
-    timeout: 30_000,
-  });
-  await page
-    .getByRole("link", { name: "Start guided setup" })
-    .waitFor({ timeout: 30_000 });
 }
 
 async function assertNoSentinelInPage(page: Page): Promise<void> {
@@ -105,62 +77,29 @@ describe("M12.3 browser acceptance (Playwright)", () => {
       const context = await browser.newContext();
       const page = await context.newPage();
 
-      await loginAndSelectWorkspaceA(page, stack.consoleOrigin);
+      await loginStabilizationOperator(page, stack.consoleOrigin);
 
-      // Model provider connection
-      await page.goto(`${stack.consoleOrigin}/models/connections`);
-      await page
-        .getByRole("heading", { name: "Provider connections" })
-        .waitFor({
-          timeout: 30_000,
-        });
-      await page.fill("#connection-key", "browser-openai");
-      await page.fill("#connection-name", "Browser Fake OpenAI");
-      await page.selectOption("#connection-provider", "OPENAI");
-      await page.getByRole("button", { name: "Create connection" }).click();
-      await page.getByRole("link", { name: "Browser Fake OpenAI" }).click();
+      const { connectionVersionId, profileVersionId } =
+        await completeModelsSetupWizardExternalSecret(
+          page,
+          stack.consoleOrigin,
+          stack.fakeOpenAI.origin,
+          {
+            connectionKey: "browser-openai",
+            connectionName: "Browser Fake OpenAI",
+            profileKey: "primary",
+            profileName: "Primary",
+            modelId: "gpt-browser-combined",
+          },
+        );
+      expect(connectionVersionId.length).toBeGreaterThan(0);
+      expect(profileVersionId.length).toBeGreaterThan(0);
 
-      await page.fill("#connection-endpoint", stack.fakeOpenAI.origin);
-      await page.fill("#connection-credential", "OPENAI_API_KEY");
-      await page.getByLabel("Allow private/loopback networks").check();
-
-      const connectionVersionResponsePromise = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          response.url().includes("/model-provider-connections/") &&
-          response.url().includes("/versions") &&
-          response.status() === 201,
-      );
-      await page
-        .getByRole("button", { name: "Append version" })
-        .first()
-        .click();
-      const connectionVersionResponse = await connectionVersionResponsePromise;
-      const connectionVersionBody =
-        (await connectionVersionResponse.json()) as {
-          id: string;
-        };
-      const connectionVersionId = connectionVersionBody.id;
-
-      await page.fill("#connection-test-model", "gpt-browser-combined");
-      await page.getByRole("button", { name: "Test" }).click();
-      await page.getByTestId("model-connectivity-guidance").waitFor({
-        timeout: 60_000,
-      });
-      await page.getByText("Connectivity verified").waitFor({
-        timeout: 60_000,
-      });
-
-      // Model profile + version
       await page.goto(`${stack.consoleOrigin}/models`);
-      await page.fill("#model-profile-key", "primary");
-      await page.fill("#model-profile-name", "Primary");
-      await page.getByRole("button", { name: "Create profile" }).click();
+      await page.getByRole("link", { name: "Primary" }).waitFor({
+        timeout: 30_000,
+      });
       await page.getByRole("link", { name: "Primary" }).click();
-      await page.fill("#model-profile-model", "gpt-browser-combined");
-      await page.getByText("Advanced: paste connection version ID").click();
-      await page.fill("#model-profile-connection-version", connectionVersionId);
-      await page.getByRole("button", { name: "Append version" }).click();
       await page.getByRole("cell", { name: "gpt-browser-combined" }).waitFor({
         timeout: 30_000,
       });
@@ -437,9 +376,9 @@ describe("M12.3 browser acceptance (Playwright)", () => {
         .click();
       await page.getByRole("button", { name: /M12\.3 Workspace B/i }).click();
       await page.goto(`${stack.consoleOrigin}/models/connections`);
-      await page
-        .getByRole("heading", { name: "Provider connections" })
-        .waitFor();
+      await page.getByRole("heading", { name: "AI providers" }).waitFor({
+        timeout: 30_000,
+      });
       expect(await page.getByText("Browser Fake OpenAI").count()).toBe(0);
 
       await assertNoSentinelInPage(page);

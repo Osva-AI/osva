@@ -38,7 +38,13 @@ export function normalizeGeminiProviderBaseUrl(
   return trimmed;
 }
 
-export type GeminiAuthMechanism = "query_key";
+export const GEMINI_API_KEY_HEADER = "x-goog-api-key";
+
+export type GeminiAuthMechanism = "x-goog-api-key";
+
+export function geminiApiKeyHeaders(apiKey: string): Record<string, string> {
+  return { [GEMINI_API_KEY_HEADER]: apiKey };
+}
 
 export interface GeminiOutboundGenerateContentMetadataV1 {
   readonly method: "POST";
@@ -80,7 +86,7 @@ export function describeGeminiOutboundGenerateContentRequest(input: {
     hostname,
     pathname,
     effectiveModelId: input.model,
-    authMechanism: "query_key",
+    authMechanism: "x-goog-api-key",
     credentialPresent: input.apiKey.trim().length > 0,
     structuredOutputField,
   };

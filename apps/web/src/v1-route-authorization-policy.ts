@@ -15,6 +15,12 @@ export const V1_ADMIN_ROUTE_KEYS = new Set<string>([
   "POST /v1/inference-budget-policies/*/versions",
   "POST /v1/workspace-inference-budget/activate",
   "POST /v1/workspace-inference-budget/disable",
+  "POST /v1/managed-credentials/*/disable",
+  "POST /v1/managed-credentials/*/revoke",
+  "POST /v1/managed-credentials/*/versions/*/revoke",
+  "POST /v1/managed-credentials/*/enable",
+  "DELETE /v1/model-profiles/*",
+  "DELETE /v1/model-provider-connections/*",
 ]);
 
 export const V1_EXECUTE_ROUTE_KEYS = new Set<string>([

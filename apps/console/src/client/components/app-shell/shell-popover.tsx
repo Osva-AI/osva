@@ -96,13 +96,40 @@ export function ShellPopover({
     }
     const anchor = anchorRef.current.getBoundingClientRect();
     const panel = panelRef.current;
-    const top = anchor.bottom + 8;
+    const margin = 8;
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    panel.style.maxHeight = `${Math.max(120, viewportHeight - margin * 2)}px`;
+    panel.style.overflowY = "auto";
+
+    const panelHeight = panel.offsetHeight;
+    const spaceBelow = viewportHeight - anchor.bottom - margin;
+    const spaceAbove = anchor.top - margin;
+    const openBelow = spaceBelow >= panelHeight || spaceBelow >= spaceAbove;
+    const top = openBelow
+      ? Math.min(anchor.bottom + margin, viewportHeight - margin)
+      : Math.max(margin, anchor.top - panelHeight - margin);
     panel.style.top = `${top}px`;
+    panel.style.bottom = "auto";
+
+    const panelWidth = panel.offsetWidth;
     if (align === "end") {
-      panel.style.right = `${Math.max(8, window.innerWidth - anchor.right)}px`;
+      const right = Math.min(
+        viewportWidth - margin,
+        Math.max(margin, viewportWidth - anchor.right),
+      );
+      panel.style.right = `${right}px`;
       panel.style.left = "auto";
+      const overflowLeft = viewportWidth - right - panelWidth;
+      if (overflowLeft < margin) {
+        panel.style.right = `${Math.max(margin, viewportWidth - panelWidth - margin)}px`;
+      }
     } else {
-      panel.style.left = `${Math.max(8, anchor.left)}px`;
+      const left = Math.min(
+        Math.max(margin, anchor.left),
+        viewportWidth - panelWidth - margin,
+      );
+      panel.style.left = `${left}px`;
       panel.style.right = "auto";
     }
   }, [align, anchorRef, open]);

@@ -25,6 +25,8 @@ export {
   modelProfileVersionIdSchema,
   modelProviderConnectionIdSchema,
   modelProviderConnectionVersionIdSchema,
+  managedCredentialIdSchema,
+  managedCredentialVersionIdSchema,
   runAttemptIdSchema,
   runIdSchema,
   runStepIdSchema,
@@ -62,12 +64,24 @@ export { jsonSchemaRecordSchema } from "./json-schema.js";
 export { jsonValueSchema } from "./json-value.js";
 export { agentManifestSchema, agentRuntimeSchema } from "./agent-manifest.js";
 export { secretReferenceSchema } from "./secret-reference.js";
+export {
+  createManagedCredentialRequestSchema,
+  managedCredentialCreatedResourceSchema,
+  managedCredentialLifecycleRequestSchema,
+  managedCredentialListResourceSchema,
+  managedCredentialMetadataSchema,
+  managedCredentialResourceSchema,
+  managedCredentialVersionMetadataSchema,
+  rotateManagedCredentialRequestSchema,
+} from "./managed-credential.js";
 
 export {
   createModelProfileRequestSchema,
   createModelProfileVersionRequestSchema,
   modelProfileListResourceSchema,
   modelProfileResourceSchema,
+  modelResourceDependencyReportSchema,
+  modelResourceUsageSummarySchema,
   modelProfileVersionListResourceSchema,
   modelProfileVersionResourceSchema,
   updateModelProfileRequestSchema,
@@ -81,6 +95,7 @@ export {
   modelProviderConnectionResourceSchema,
   modelProviderConnectionTestRequestSchema,
   modelProviderConnectionTestResourceSchema,
+  providerModelCatalogSchema,
   modelProviderConnectionVersionListResourceSchema,
   modelProviderConnectionVersionResourceSchema,
   updateModelProviderConnectionRequestSchema,

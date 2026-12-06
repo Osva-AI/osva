@@ -7,26 +7,52 @@ import {
 import type {
   ModelProfileId,
   ModelProvider,
-  ModelProviderConnectionEndpoint,
+  ModelProviderConnectionId,
   ModelProviderConnectionVersionId,
-  SecretReference,
   SecretResolver,
+  WorkspaceId,
 } from "@osva-ai/contracts";
-import { MODEL_ERROR_CODES } from "@osva-ai/contracts";
-import type {
-  ModelProviderConnection,
-  ModelProviderConnectionRepository,
-  ModelProviderConnectionVersion,
-  ModelProfileRepository,
+import type { ExternalSecretAuthorization } from "@osva-ai/contracts/external-secret-policy";
+import {
+  MODEL_ERROR_CODES,
+  PROVIDER_CREDENTIAL_RESOLUTION_PURPOSES,
+  isManagedSecretReference,
+} from "@osva-ai/contracts";
+import {
+  ModelProviderConnectionNotFoundError,
+  ModelProviderConnectionVersionNotFoundError,
+  type ModelProviderConnection,
+  type ModelProviderConnectionRepository,
+  type ModelProviderConnectionVersion,
+  type ModelProfileRepository,
+  type ResolveManagedProviderCredential,
 } from "@osva/domain";
 import {
   ModelGatewayError,
   type ModelProviderAdapter,
 } from "@osva/model-gateway";
+
 import {
-  createPinnedOutboundFetch,
-  evaluateRemoteHttpDestination,
-} from "@osva/outbound-network";
+  ProviderModelCatalogCache,
+  ProviderModelDiscoveryError,
+  discoverProviderModels,
+  providerModelCatalogCacheKey,
+  type ProviderModelCatalog,
+} from "./discover-provider-models.js";
+import {
+  connectivityProbeFailureToVerificationDiagnostics,
+  type ModelProviderConnectionTestExecutionResult,
+} from "@osva/domain";
+import {
+  connectivityProbeDiagnosticsSummary,
+  runModelProviderConnectivityProbe,
+} from "./model-provider-connectivity-probe.js";
+import {
+  pinnedProviderCredentialFetch,
+  resolveProviderConnectionCredential,
+} from "./resolve-connection-credential.js";
+
+export type { ModelProviderConnectionTestExecutionResult } from "@osva/domain";
 
 export const CONNECTION_TEST_TIMEOUT_MS = 15_000;
 const CONNECTION_GENERATE_TIMEOUT_MS = 120_000;
@@ -43,9 +69,14 @@ export interface ModelProviderConnectionResolverDependencies {
     Record<ModelProvider, ModelProviderAdapter>
   >;
   readonly policy: ModelProviderConnectionResolutionPolicy;
+  readonly managedCredentials?: ResolveManagedProviderCredential;
+  readonly externalSecretAllowlist?: ReadonlySet<string>;
+  readonly externalSecretAuthorization?: ExternalSecretAuthorization;
 }
 
 export class ModelProviderConnectionResolver {
+  private readonly catalogCache = new ProviderModelCatalogCache();
+
   constructor(
     private readonly deps: ModelProviderConnectionResolverDependencies,
   ) {}
@@ -100,18 +131,18 @@ export class ModelProviderConnectionResolver {
       );
     }
 
-    return this.buildAdapter(connection, connectionVersion);
+    return this.buildAdapter(
+      connection,
+      connectionVersion,
+      PROVIDER_CREDENTIAL_RESOLUTION_PURPOSES.MODEL_PROVIDER_EXECUTION,
+    );
   }
 
   async testConnection(input: {
     readonly connection: ModelProviderConnection;
     readonly version: ModelProviderConnectionVersion;
     readonly model: string;
-  }): Promise<{
-    readonly status: "READY" | "FAILED";
-    readonly checkedAt: string;
-    readonly code?: string;
-  }> {
+  }): Promise<ModelProviderConnectionTestExecutionResult> {
     const checkedAt = new Date().toISOString();
     const model = input.model.trim();
     if (model.length === 0) {
@@ -123,14 +154,33 @@ export class ModelProviderConnectionResolver {
     }
 
     try {
-      const adapter = await this.buildAdapter(input.connection, input.version);
-      await adapter.generateText({
+      const adapter = await this.buildAdapter(
+        input.connection,
+        input.version,
+        PROVIDER_CREDENTIAL_RESOLUTION_PURPOSES.MODEL_PROVIDER_CONNECTIVITY_TEST,
+      );
+      const probe = await runModelProviderConnectivityProbe({
+        adapter,
+        provider: input.connection.provider,
         model,
-        messages: [{ role: "user", content: "ping" }],
-        maxOutputTokens: 1,
         signal: AbortSignal.timeout(CONNECTION_TEST_TIMEOUT_MS),
       });
-      return { status: "READY", checkedAt };
+      if (probe.ok) {
+        return { status: "READY", checkedAt };
+      }
+      return {
+        status: "FAILED",
+        checkedAt,
+        code: probe.code,
+        verificationDiagnostics:
+          connectivityProbeFailureToVerificationDiagnostics(probe.diagnostics, {
+            providerCode: probe.code,
+            summary: connectivityProbeDiagnosticsSummary(
+              probe.diagnostics,
+              probe.code,
+            ),
+          }),
+      };
     } catch (error) {
       const code =
         error instanceof ModelGatewayError
@@ -138,6 +188,88 @@ export class ModelProviderConnectionResolver {
           : MODEL_ERROR_CODES.MODEL_PROVIDER_UNAVAILABLE;
       return { status: "FAILED", checkedAt, code };
     }
+  }
+
+  /**
+   * Lists models for one connection version.
+   * Authorization is checked by the caller. Credential lifecycle is rechecked
+   * before a cached catalog is returned. The catalog does not prove inference.
+   * Permission: workspace READ on the connection version.
+   */
+  async discoverModels(input: {
+    readonly workspaceId: WorkspaceId;
+    readonly connectionId: ModelProviderConnectionId;
+    readonly connectionVersionId: ModelProviderConnectionVersionId;
+    readonly refresh: boolean;
+    readonly signal?: AbortSignal;
+  }): Promise<ProviderModelCatalog> {
+    const connection =
+      await this.deps.connections.findConnectionByWorkspaceAndId(
+        input.workspaceId,
+        input.connectionId,
+      );
+    if (connection === null) {
+      throw new ModelProviderConnectionNotFoundError(input.connectionId);
+    }
+    const version =
+      await this.deps.connections.findConnectionVersionByConnectionAndId(
+        connection.id,
+        input.connectionVersionId,
+      );
+    if (version === null) {
+      throw new ModelProviderConnectionVersionNotFoundError(
+        input.connectionVersionId,
+      );
+    }
+
+    const cacheKey = providerModelCatalogCacheKey({
+      workspaceId: connection.workspaceId,
+      connectionVersionId: version.id,
+      credentialIdentity: catalogCredentialIdentity(version),
+      endpointIdentity: version.endpoint?.baseUrl ?? "official",
+    });
+    const now = Date.now();
+    let apiKey: string;
+    try {
+      apiKey = await resolveProviderConnectionCredential({
+        workspaceId: connection.workspaceId,
+        provider: connection.provider,
+        endpoint: version.endpoint,
+        credentialRef: version.credentialRef,
+        purpose:
+          PROVIDER_CREDENTIAL_RESOLUTION_PURPOSES.MODEL_PROVIDER_DISCOVERY,
+        secretResolver: this.deps.secretResolver,
+        envApiKeys: this.deps.policy.envApiKeys,
+        allowlist: this.deps.externalSecretAllowlist,
+        externalSecretAuthorization: this.deps.externalSecretAuthorization,
+        managedCredentials: this.deps.managedCredentials,
+      });
+    } catch (error) {
+      this.catalogCache.delete(cacheKey);
+      throw mapDiscoveryResolutionError(error);
+    }
+
+    const cached = this.catalogCache.get(cacheKey, now);
+    if (
+      cached !== undefined &&
+      (!input.refresh || this.catalogCache.withinRefreshCooldown(cacheKey, now))
+    ) {
+      return cached;
+    }
+
+    const fetchImpl = await pinnedProviderCredentialFetch({
+      provider: connection.provider,
+      endpoint: version.endpoint,
+    });
+    const catalog = await discoverProviderModels({
+      provider: connection.provider,
+      apiKey,
+      endpoint: version.endpoint,
+      fetchImpl,
+      signal: input.signal,
+    });
+    this.catalogCache.set(cacheKey, catalog, now);
+    return catalog;
   }
 
   private legacyAdapter(provider: ModelProvider): ModelProviderAdapter {
@@ -155,16 +287,25 @@ export class ModelProviderConnectionResolver {
   private async buildAdapter(
     connection: ModelProviderConnection,
     version: ModelProviderConnectionVersion,
+    purpose: (typeof PROVIDER_CREDENTIAL_RESOLUTION_PURPOSES)[keyof typeof PROVIDER_CREDENTIAL_RESOLUTION_PURPOSES],
   ): Promise<ModelProviderAdapter> {
-    const apiKey = await this.resolveApiKey(
-      connection.provider,
-      version.credentialRef,
-    );
     const endpoint = version.endpoint;
-    const fetchImpl =
-      endpoint === undefined
-        ? undefined
-        : await this.createOutboundFetch(endpoint);
+    const apiKey = await resolveProviderConnectionCredential({
+      workspaceId: connection.workspaceId,
+      provider: connection.provider,
+      endpoint,
+      credentialRef: version.credentialRef,
+      purpose,
+      secretResolver: this.deps.secretResolver,
+      envApiKeys: this.deps.policy.envApiKeys,
+      allowlist: this.deps.externalSecretAllowlist,
+      externalSecretAuthorization: this.deps.externalSecretAuthorization,
+      managedCredentials: this.deps.managedCredentials,
+    });
+    const fetchImpl = await pinnedProviderCredentialFetch({
+      provider: connection.provider,
+      endpoint,
+    });
 
     switch (connection.provider) {
       case "OPENAI":
@@ -199,56 +340,52 @@ export class ModelProviderConnectionResolver {
         );
     }
   }
+}
 
-  private async resolveApiKey(
-    provider: ModelProvider,
-    credentialRef: SecretReference | undefined,
-  ): Promise<string> {
-    if (credentialRef !== undefined) {
-      try {
-        const resolved = await this.deps.secretResolver.resolve(credentialRef);
-        if (resolved.trim().length === 0) {
-          throw new ModelGatewayError(
-            MODEL_ERROR_CODES.MODEL_AUTHENTICATION_ERROR,
-            "Model provider credentials are not configured.",
-          );
-        }
+function catalogCredentialIdentity(
+  version: ModelProviderConnectionVersion,
+): string {
+  const reference = version.credentialRef;
+  if (
+    reference !== undefined &&
+    isManagedSecretReference(reference) &&
+    reference.credentialVersionId.length > 0
+  ) {
+    return `managed:${reference.credentialVersionId}`;
+  }
+  if (reference?.key !== undefined && reference.key.length > 0) {
+    return `environment:${reference.key}`;
+  }
+  return "unconfigured";
+}
 
-        return resolved;
-      } catch {
-        throw new ModelGatewayError(
-          MODEL_ERROR_CODES.MODEL_AUTHENTICATION_ERROR,
-          "Model provider credentials are not configured.",
-        );
-      }
-    }
-
-    const envKey = this.deps.policy.envApiKeys[provider]?.trim();
-    if (envKey === undefined || envKey.length === 0) {
-      throw new ModelGatewayError(
-        MODEL_ERROR_CODES.MODEL_AUTHENTICATION_ERROR,
-        "Model provider credentials are not configured.",
+function mapDiscoveryResolutionError(error: unknown): Error {
+  if (error instanceof ProviderModelDiscoveryError) {
+    return error;
+  }
+  if (error instanceof ModelGatewayError) {
+    if (error.code === MODEL_ERROR_CODES.MODEL_AUTHENTICATION_ERROR) {
+      return new ProviderModelDiscoveryError(
+        "authentication_rejected",
+        "Your API key was rejected by the provider. Check the key and try again.",
       );
     }
-
-    return envKey;
-  }
-
-  private async createOutboundFetch(
-    endpoint: ModelProviderConnectionEndpoint,
-  ): Promise<typeof fetch> {
-    const decision = await evaluateRemoteHttpDestination(endpoint.baseUrl, {
-      allowPrivateNetworks: endpoint.allowPrivateNetworks === true,
-    });
-    if (decision !== "allowed") {
-      throw new ModelGatewayError(
-        MODEL_ERROR_CODES.MODEL_PROVIDER_UNAVAILABLE,
-        "The configured model provider endpoint is not allowed.",
+    if (
+      error.code === MODEL_ERROR_CODES.MODEL_RATE_LIMITED ||
+      error.code === MODEL_ERROR_CODES.MODEL_QUOTA_EXHAUSTED
+    ) {
+      return new ProviderModelDiscoveryError(
+        "quota",
+        "Your provider account has insufficient quota or billing access.",
       );
     }
-
-    return createPinnedOutboundFetch({
-      allowPrivateNetworks: endpoint.allowPrivateNetworks === true,
-    });
+    return new ProviderModelDiscoveryError(
+      "unavailable",
+      "OSVA could not retrieve the model catalog.",
+    );
   }
+  return new ProviderModelDiscoveryError(
+    "unavailable",
+    "OSVA could not retrieve the model catalog.",
+  );
 }

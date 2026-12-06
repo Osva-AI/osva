@@ -1,5 +1,8 @@
 import type { ModelProvider } from "./model-gateway.js";
-import type { SecretReference } from "./secret-reference.js";
+import {
+  isManagedSecretReference,
+  type SecretReference,
+} from "./secret-reference.js";
 
 /** Anthropic Console workspace id (`wrkspc_…`) for identity-linked / multi-workspace API keys. */
 export const ANTHROPIC_PROVIDER_WORKSPACE_ID_PATTERN =
@@ -13,6 +16,11 @@ export function isAnthropicProviderWorkspaceId(value: string): boolean {
 export interface ModelProviderConnectionEndpoint {
   readonly baseUrl: string;
   readonly allowPrivateNetworks?: boolean;
+  /**
+   * Explicit grant to send the bound credential to a non-official base URL.
+   * Official provider hosts do not require this flag.
+   */
+  readonly authorizeCredentialUse?: boolean;
   /**
    * Anthropic provider workspace for keys that are not scoped to one workspace.
    * Bound to the connection version; never inferred from OSVA workspace id.
@@ -51,11 +59,15 @@ export interface ModelProviderConnectionTestResult {
 /** Public credential metadata — never exposes secret-reference identifiers. */
 export interface PublicModelProviderCredentialV1 {
   readonly configured: true;
+  readonly source?: "managed";
+  readonly credentialId?: string;
+  readonly credentialVersionId?: string;
 }
 
 export interface PublicModelProviderConnectionEndpointV1 {
   readonly baseUrl: string;
   readonly allowPrivateNetworks?: boolean;
+  readonly authorizeCredentialUse?: boolean;
   readonly anthropicWorkspaceId?: string;
 }
 
@@ -77,6 +89,9 @@ export function mapModelProviderConnectionVersionToPublicConfig(input: {
               : {
                   allowPrivateNetworks: input.endpoint.allowPrivateNetworks,
                 }),
+            ...(input.endpoint.authorizeCredentialUse === true
+              ? { authorizeCredentialUse: true as const }
+              : {}),
             ...(input.endpoint.anthropicWorkspaceId === undefined
               ? {}
               : {
@@ -86,7 +101,16 @@ export function mapModelProviderConnectionVersionToPublicConfig(input: {
         }),
     ...(input.credentialRef === undefined
       ? {}
-      : { credential: { configured: true as const } }),
+      : {
+          credential: isManagedSecretReference(input.credentialRef)
+            ? {
+                configured: true as const,
+                source: "managed" as const,
+                credentialId: input.credentialRef.credentialId,
+                credentialVersionId: input.credentialRef.credentialVersionId,
+              }
+            : { configured: true as const },
+        }),
   };
 }
 

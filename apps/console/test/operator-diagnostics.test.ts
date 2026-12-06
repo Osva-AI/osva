@@ -79,10 +79,10 @@ describe("operator diagnostics", () => {
     const ready = describeModelConnectivityResult({ status: "READY" });
     const failed = describeModelConnectivityResult({
       status: "FAILED",
-      code: "MODEL_PROVIDER_UNAUTHORIZED",
+      code: "MODEL_AUTHENTICATION_ERROR",
     });
     expect(ready.severity).toBe("info");
-    expect(failed.title).toMatch(/credentials/i);
+    expect(failed.title).toMatch(/API key/i);
     expect(failed.severity).toBe("error");
   });
 

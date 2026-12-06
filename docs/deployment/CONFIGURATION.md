@@ -115,13 +115,46 @@ Bootstrap and recovery CLIs (`pnpm identity:bootstrap`, `pnpm identity:recover`)
 
 | Variable | Processes | Required | Default | Sensitive | Notes |
 |----------|-----------|----------|---------|-----------|-------|
-| `OPENAI_API_KEY` | worker | optional | — | yes | OpenAI provider adapter. |
-| `ANTHROPIC_API_KEY` | worker | optional | — | yes | Anthropic provider adapter. |
-| `GOOGLE_GEMINI_API_KEY` | worker | optional | — | yes | Gemini provider adapter. |
+| `OPENAI_API_KEY` | web, worker | optional | — | yes | Legacy env credential and official-endpoint fallback. Allowlisted when `OSVA_EXTERNAL_SECRET_ALLOWLIST` is unset. |
+| `ANTHROPIC_API_KEY` | web, worker | optional | — | yes | Same as OpenAI. |
+| `GOOGLE_GEMINI_API_KEY` | web, worker | optional | — | yes | Same as OpenAI. Gemini sends the key in the `x-goog-api-key` header. |
+
+Workspace users submit provider keys through managed credentials. They do not need these variables.
+
+## Managed credentials
+
+| Variable | Processes | Required | Default | Sensitive | Notes |
+|----------|-----------|----------|---------|-----------|-------|
+| `OSVA_CREDENTIAL_MASTER_KEY_FILE` | web, worker | optional | — | yes | Path to a base64 32-byte AES-256 key. Preferred over the inline variable. Gitignore the file (`.osva/credential-master.key`). |
+| `OSVA_CREDENTIAL_MASTER_KEY` | web, worker | optional | — | yes | Same key inline. Do not set both. Do not commit it. |
+| `OSVA_CREDENTIAL_KEY_ID` | web, worker | no | `local-1` | no | Identifier stored with ciphertext. Set only when a key is configured. |
+| `OSVA_EXTERNAL_SECRET_ALLOWLIST` | web, worker | no | three provider keys above | no | Comma-separated env names that may be referenced. Empty means none. Infrastructure names are dropped. |
+| `OSVA_EXTERNAL_SECRET_GRANTS` | web, worker | no | none | no | JSON array of `{ workspaceId, purpose, provider, envName }`. A name resolves only when a grant matches the workspace, purpose, and provider. `workspaceId` or `envName` may be `*` only when the operator writes that wildcard. Provider key names never resolve for `CONNECTOR` or `RUNTIME`. |
+| `OSVA_EXTERNAL_SECRET_LEGACY_UNSCOPED` | web, worker | no | unset | no | Set to `true` only while migrating. It restores process-global resolution for `MODEL_PROVIDER` and still blocks infrastructure names and provider keys on connector or runtime paths. Leave unset for workspace isolation. |
+
+The Windows contributor loader creates `.osva/credential-master.key` once and points both web and worker at it. It does not print or overwrite an existing key:
+
+```powershell
+. .\scripts\local\load-contributor-env.ps1
+```
+
+To create the same file without the loader:
+
+```powershell
+node -e "const fs=require('node:fs'); const c=require('node:crypto'); if(!fs.existsSync('.osva/credential-master.key')){ fs.mkdirSync('.osva',{recursive:true}); fs.writeFileSync('.osva/credential-master.key', c.randomBytes(32).toString('base64')); }"
+$env:OSVA_CREDENTIAL_MASTER_KEY_FILE = (Resolve-Path .osva\credential-master.key).Path
+$env:OSVA_CREDENTIAL_KEY_ID = "local-1"
+```
+
+Do not set `OSVA_CREDENTIAL_MASTER_KEY` at the same time. Back the file up outside PostgreSQL. A missing key does not stop the process; managed create, rotate, and resolve return an unavailable error. A wrong or lost key cannot decrypt existing versions. Do not reuse a key id with different key bytes.
+
+Provider-key rotation appends an immutable credential version. Published connection versions keep the previous credential version until a new connection version is appended. There is no silent agent migration. `POST /v1/managed-credentials/:id/versions/:versionId/revoke` revokes that version only. A later version stays resolvable. Credential disable and revoke still apply to every version. Revocation is audited with the version id and never the secret. The Console BFF does not forward version revoke in this slice.
+
+Custom base URLs require `authorizeCredentialUse` on the connection version and an ADMIN actor at append time. A managed credential version also stores one normalized approved destination. Another destination does not receive that credential. Official hosts are `api.openai.com`, `api.anthropic.com`, and `generativelanguage.googleapis.com`. Existing custom-endpoint connection versions without `authorizeCredentialUse` stop sending credentials until a new connection version is published. Managed credentials created before destination binding have no approved destination and cannot be sent to a custom endpoint until an ADMIN rotates a version that names one.
 
 ## Connector secrets
 
-Connector versions store `SecretReference` values. Resolve environment-backed references in web/worker/MCP process environments at execution time. Never commit secret values.
+Connector versions store `SecretReference` values. Environment-backed references resolve only when the name is allowlisted and a `CONNECTOR` grant matches the workspace. Provider API key names are not resolved on this path. Managed connector credentials are not migrated in this slice; a managed reference on a connector fails closed. Never commit secret values.
 
 ## OpenTelemetry
 

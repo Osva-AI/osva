@@ -19,7 +19,23 @@ import {
 } from "@osva/db";
 import type { BatchInferenceJobRepository } from "@osva/domain";
 import type { InferenceBudgetAdmissionPort } from "@osva-ai/contracts";
+import { loadExternalSecretAuthorization } from "@osva-ai/contracts/external-secret-policy";
 import { ProcessEnvSecretResolver } from "@osva/adapters-runtime-http";
+
+const OPENAI_TEST_SECRET_ENV = {
+  OPENAI_API_KEY: "test-key",
+  OSVA_EXTERNAL_SECRET_GRANTS: JSON.stringify([
+    {
+      workspaceId: "*",
+      purpose: "MODEL_PROVIDER",
+      provider: "OPENAI",
+      envName: "OPENAI_API_KEY",
+    },
+  ]),
+};
+const OPENAI_TEST_SECRET_AUTHORIZATION = loadExternalSecretAuthorization(
+  OPENAI_TEST_SECRET_ENV,
+);
 
 import { createBatchInferenceWorkerBundle } from "../../src/create-batch-inference-worker.js";
 import { fetchJson } from "./integration-auth.js";
@@ -133,9 +149,8 @@ export function createBudgetedBatchBundle(input: {
     new PostgresInferenceBudgetAdmissionRepository(input.database);
   return createBatchInferenceWorkerBundle({
     database: input.database,
-    secretResolver: new ProcessEnvSecretResolver({
-      OPENAI_API_KEY: "test-key",
-    }),
+    secretResolver: new ProcessEnvSecretResolver(OPENAI_TEST_SECRET_ENV),
+    externalSecretAuthorization: OPENAI_TEST_SECRET_AUTHORIZATION,
     clock: { now: input.now ?? (() => new Date()) },
     batchLimit: 10,
     workerId: input.workerId,
@@ -176,6 +191,7 @@ export async function seedOpenAiBatchBinding(
         endpoint: {
           baseUrl: `${fakeOrigin}/v1`,
           allowPrivateNetworks: true,
+          authorizeCredentialUse: true,
         },
         credentialRef: { key: "OPENAI_API_KEY" },
       },

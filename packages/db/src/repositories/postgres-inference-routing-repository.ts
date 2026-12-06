@@ -24,6 +24,7 @@ import {
   inferenceRoutingRuntimePolicyFromActivation,
 } from "../mappers/inference-routing-mapper.js";
 import { mapDatabaseError } from "../postgres-errors.js";
+import { lockModelResourceReferences } from "./model-resource-locks.js";
 import { inferenceRoutingDecisions } from "../schema/inference-routing-decisions.js";
 import { inferenceRoutingPolicies } from "../schema/inference-routing-policies.js";
 import { inferenceRoutingPolicyVersions } from "../schema/inference-routing-policy-versions.js";
@@ -77,13 +78,21 @@ export class PostgresInferenceRoutingPolicyRepository implements InferenceRoutin
     version: InferenceRoutingPolicyVersionInsert,
   ): Promise<void> {
     try {
-      await this.database.db.insert(inferenceRoutingPolicyVersions).values({
-        id: version.id,
-        policyId: version.policyId,
-        workspaceId: version.workspaceId,
-        version: version.version,
-        definitionJson: version.definition,
-        createdAt: version.createdAt,
+      await this.database.db.transaction(async (tx) => {
+        await lockModelResourceReferences(tx, {
+          workspaceId: version.workspaceId,
+          documents: [JSON.stringify(version.definition)],
+          rejectArchivedProfiles: true,
+          rejectArchivedConnections: true,
+        });
+        await tx.insert(inferenceRoutingPolicyVersions).values({
+          id: version.id,
+          policyId: version.policyId,
+          workspaceId: version.workspaceId,
+          version: version.version,
+          definitionJson: version.definition,
+          createdAt: version.createdAt,
+        });
       });
     } catch (error) {
       throw mapDatabaseError(error);
@@ -213,12 +222,18 @@ export class PostgresInferenceRoutingPolicyRepository implements InferenceRoutin
     decision: InferenceRoutingDecisionInsert,
   ): Promise<void> {
     try {
-      await this.database.db.insert(inferenceRoutingDecisions).values({
-        id: decision.id,
-        workspaceId: decision.workspaceId,
-        policyVersionId: decision.policyVersionId,
-        decisionJson: decision.decision,
-        createdAt: decision.createdAt,
+      await this.database.db.transaction(async (tx) => {
+        await lockModelResourceReferences(tx, {
+          workspaceId: decision.workspaceId,
+          documents: [JSON.stringify(decision.decision)],
+        });
+        await tx.insert(inferenceRoutingDecisions).values({
+          id: decision.id,
+          workspaceId: decision.workspaceId,
+          policyVersionId: decision.policyVersionId,
+          decisionJson: decision.decision,
+          createdAt: decision.createdAt,
+        });
       });
     } catch (error) {
       throw mapDatabaseError(error);

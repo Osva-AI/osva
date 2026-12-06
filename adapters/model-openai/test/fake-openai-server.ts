@@ -91,6 +91,32 @@ export async function startFakeOpenAIResponsesServer(): Promise<FakeOpenAIRespon
           body,
         });
 
+        if (
+          req.method === "GET" &&
+          (url === "/models" ||
+            url.startsWith("/models?") ||
+            url === "/v1/models" ||
+            url.startsWith("/v1/models?"))
+        ) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              object: "list",
+              data: [
+                { id: "gpt-stabilization-a", object: "model" },
+                { id: "gpt-stabilization-ok", object: "model" },
+                { id: "gpt-stabilization-retry", object: "model" },
+                { id: "gpt-stab-agent", object: "model" },
+                { id: "gpt-d-1", object: "model" },
+                { id: "gpt-d-2", object: "model" },
+                { id: "gpt-4o", object: "model" },
+                { id: "gpt-4o-mini", object: "model" },
+              ],
+            }),
+          );
+          return;
+        }
+
         const record =
           body !== null && typeof body === "object"
             ? (body as Record<string, unknown>)

@@ -1,7 +1,16 @@
 import { ConsoleApiError } from "./console-api.js";
+import { describeModelConnectivityFailure } from "./model-provider-operator-errors.js";
 import type { RunAttemptExecutionDiagnostics } from "./execution-diagnostics.js";
 
 export type OperatorGuidanceSeverity = "info" | "warning" | "error";
+
+export type ModelProviderOperatorActionId =
+  "update_api_key" | "change_model" | "retry";
+
+export interface OperatorGuidanceAction {
+  readonly id: ModelProviderOperatorActionId;
+  readonly label: string;
+}
 
 export interface OperatorGuidance {
   readonly title: string;
@@ -10,6 +19,7 @@ export interface OperatorGuidance {
   readonly severity: OperatorGuidanceSeverity;
   /** When false, the same RunAttempt or WorkflowRun cannot be resumed automatically. */
   readonly recoverable?: boolean;
+  readonly actions?: readonly OperatorGuidanceAction[];
 }
 
 export function describeHttpStatusGuidance(
@@ -482,81 +492,30 @@ export function describeModelConnectivityResult(input: {
 }): OperatorGuidance {
   if (input.status === "READY") {
     return {
-      title: "Connectivity verified",
+      title: "Model connection verified",
       explanation:
-        "The control plane completed a one-shot generateText probe with the supplied model identifier.",
-      nextSteps: [
-        "Use the same model id on ModelProfileVersion bindings for this connection.",
-      ],
+        "OSVA reached the provider and received a response for this model.",
+      nextSteps: ["You can use this model with your agents."],
       severity: "info",
       recoverable: true,
     };
   }
 
   const code = input.code?.trim() ?? "";
-  if (code === "MODEL_PROVIDER_UNAUTHORIZED" || code.includes("UNAUTHORIZED")) {
+  if (code === "MODEL_PRICING_NOT_CONFIGURED") {
     return {
-      title: "Provider rejected credentials",
+      title: "Pricing is not configured",
       explanation:
-        "The provider endpoint responded as unauthorized. Credential values are not displayed.",
+        "The connection can still be tested. Cost estimates stay unavailable until pricing is set.",
       nextSteps: [
-        "Rotate the secret backing the connection version credential reference on the worker.",
-        "Append a new connection version with an updated secret reference key if needed.",
-      ],
-      severity: "error",
-      recoverable: true,
-    };
-  }
-  if (code.includes("TIMEOUT") || code === "MODEL_PROVIDER_TIMEOUT") {
-    return {
-      title: "Provider timeout",
-      explanation:
-        "The connectivity probe timed out waiting for the provider endpoint.",
-      nextSteps: [
-        "Confirm base URL reachability from the control plane network.",
-        "Retry when the provider is healthy; do not infer root cause from a single timeout.",
-      ],
-      severity: "warning",
-      recoverable: true,
-    };
-  }
-  if (code.includes("RATE") || code === "MODEL_PROVIDER_RATE_LIMITED") {
-    return {
-      title: "Provider rate limited",
-      explanation: "The provider rejected the probe due to rate limiting.",
-      nextSteps: [
-        "Wait and retry the connectivity test.",
-        "Reduce parallel model calls.",
-      ],
-      severity: "warning",
-      recoverable: true,
-    };
-  }
-  if (code.includes("PRIC") || code === "MODEL_PRICING_NOT_CONFIGURED") {
-    return {
-      title: "Pricing metadata missing",
-      explanation:
-        "Connectivity may still succeed while usage cost remains unpriced for this model.",
-      nextSteps: [
-        "Configure pricing on the ModelProfileVersion or provider catalog as required for cost gates.",
-        "Evaluation quality gates may report INDETERMINATE when usage is unpriced.",
+        "Add pricing from the model’s advanced details if you need cost estimates.",
       ],
       severity: "warning",
       recoverable: true,
     };
   }
 
-  return {
-    title: "Connectivity test failed",
-    explanation:
-      "The control plane reported FAILED for the connectivity probe. The code field is authoritative when present.",
-    nextSteps: [
-      "Verify endpoint base URL, model identifier, and credential reference configuration.",
-      "Inspect RunSteps on failing agent Runs for runtime model errors.",
-    ],
-    severity: "error",
-    recoverable: true,
-  };
+  return describeModelConnectivityFailure({ code: input.code });
 }
 
 export function describeWorkflowRunGuidance(input: {

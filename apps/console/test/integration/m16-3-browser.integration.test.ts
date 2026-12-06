@@ -10,30 +10,22 @@ import {
   startM12_3Infra,
   stopM12_3Infra,
   waitForRunSucceeded,
-  HUMAN_PASSWORD,
-  OPERATOR_EMAIL,
 } from "./m12-3-harness.js";
 import type { PostgresTestContext } from "../../../../packages/db/test/integration/postgres-harness.js";
 import type { ValkeyTestContext } from "../../../../adapters/bullmq/test/integration/valkey-harness.js";
 import { pollUntil } from "./poll-deadline.js";
+import { completeModelsSetupWizardExternalSecret } from "./m12-3-models-browser-helpers.js";
+import { loginStabilizationOperator } from "./models-workflow-stabilization-browser-helpers.js";
+import { waitForOverview } from "./m18-1a-browser-helpers.js";
 
-async function loginAndSelectWorkspaceA(
-  page: Page,
-  consoleOrigin: string,
-): Promise<void> {
-  await page.goto(`${consoleOrigin}/login`);
-  await page.fill('input[type="email"]', OPERATOR_EMAIL);
-  await page.fill('input[type="password"]', HUMAN_PASSWORD);
-  await page.click('button[type="submit"]');
-  await page.waitForURL(/\/(select-workspace|overview)/, { timeout: 60_000 });
-
-  if (page.url().includes("/select-workspace")) {
-    await page
-      .locator(".workspace-select-list button")
-      .filter({ hasText: "ws-m12-3-a" })
-      .click();
-    await page.waitForURL(/\/overview/, { timeout: 30_000 });
-  }
+async function openGuidedSetupFromHelpMenu(page: Page): Promise<void> {
+  await waitForOverview(page);
+  const helpButton = page.getByRole("button", { name: "Help" });
+  await helpButton.waitFor({ state: "visible", timeout: 30_000 });
+  await helpButton.click();
+  const helpDialog = page.getByRole("dialog", { name: "Help and guidance" });
+  await helpDialog.waitFor({ state: "visible", timeout: 10_000 });
+  await helpDialog.getByRole("link", { name: "Guided setup" }).click();
 }
 
 describe("M16.3 browser acceptance (first-agent onboarding journey)", () => {
@@ -73,10 +65,8 @@ describe("M16.3 browser acceptance (first-agent onboarding journey)", () => {
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage();
-      await loginAndSelectWorkspaceA(page, stack.consoleOrigin);
-
-      await page.getByLabel("Help").click();
-      await page.getByRole("link", { name: "Guided setup" }).click();
+      await loginStabilizationOperator(page, stack.consoleOrigin);
+      await openGuidedSetupFromHelpMenu(page);
       await page
         .getByRole("heading", {
           name: "Get your first agent running",
@@ -91,40 +81,18 @@ describe("M16.3 browser acceptance (first-agent onboarding journey)", () => {
         .getByText(/Set up your AI model/i)
         .waitFor({ timeout: 30_000 });
 
-      await page.goto(`${stack.consoleOrigin}/models/connections`);
-      await page.fill("#connection-key", "onboarding-openai");
-      await page.fill("#connection-name", "Onboarding Fake OpenAI");
-      await page.selectOption("#connection-provider", "OPENAI");
-      await page.getByRole("button", { name: "Create connection" }).click();
-      await page.getByRole("link", { name: "Onboarding Fake OpenAI" }).click();
-      await page.fill("#connection-endpoint", stack.fakeOpenAI.origin);
-      await page.fill("#connection-credential", "OPENAI_API_KEY");
-      await page.getByLabel("Allow private/loopback networks").check();
-      await page
-        .getByRole("button", { name: "Append version" })
-        .first()
-        .click();
-      const connectionVersionId = (
-        (await (
-          await page.waitForResponse(
-            (response) =>
-              response.request().method() === "POST" &&
-              response.url().includes("/model-provider-connections/") &&
-              response.url().includes("/versions") &&
-              response.status() === 201,
-          )
-        ).json()) as { id: string }
-      ).id;
-
-      await page.goto(`${stack.consoleOrigin}/models`);
-      await page.fill("#model-profile-key", "onboarding-primary");
-      await page.fill("#model-profile-name", "Onboarding Primary");
-      await page.getByRole("button", { name: "Create profile" }).click();
-      await page.getByRole("link", { name: "Onboarding Primary" }).click();
-      await page.fill("#model-profile-model", "gpt-onboarding");
-      await page.getByText("Advanced: paste connection version ID").click();
-      await page.fill("#model-profile-connection-version", connectionVersionId);
-      await page.getByRole("button", { name: "Append version" }).click();
+      await completeModelsSetupWizardExternalSecret(
+        page,
+        stack.consoleOrigin,
+        stack.fakeOpenAI.origin,
+        {
+          connectionKey: "onboarding-openai",
+          connectionName: "Onboarding Fake OpenAI",
+          profileKey: "onboarding-primary",
+          profileName: "Onboarding Primary",
+          modelId: "gpt-onboarding",
+        },
+      );
 
       await page.goto(`${stack.consoleOrigin}/agents/new`);
       await page.getByTestId("agent-studio-v2").waitFor({ timeout: 30_000 });

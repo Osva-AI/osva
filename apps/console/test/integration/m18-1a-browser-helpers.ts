@@ -536,17 +536,18 @@ export async function installMockConsoleApi(
       await fulfillJson(route, { workflowRuns: [] });
       return;
     }
-    if (pathname === "/api/v1/model-profiles") {
+    if (pathname === "/api/v1/model-profiles" && method === "GET") {
       await fulfillJson(route, { modelProfiles: [] });
       return;
     }
-    if (pathname === "/api/v1/model-provider-connections") {
+    if (pathname === "/api/v1/model-provider-connections" && method === "GET") {
       await fulfillJson(route, { connections: [] });
       return;
     }
     if (
       pathname.startsWith("/api/v1/model-profiles/") &&
-      pathname.endsWith("/versions")
+      pathname.endsWith("/versions") &&
+      method === "GET"
     ) {
       await fulfillJson(route, { versions: [] });
       return;

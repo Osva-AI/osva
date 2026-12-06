@@ -16,6 +16,8 @@ export interface ConsoleErrorBody {
   readonly error: string;
   readonly code?: string;
   readonly requestId?: string;
+  readonly reason?: string;
+  readonly dependencies?: unknown;
 }
 
 export function sendJson(
@@ -73,6 +75,12 @@ export function mapOsvaError(error: unknown): {
         error: message,
         code,
         requestId: error.requestId,
+        ...(error.body["dependencies"] === undefined
+          ? {}
+          : { dependencies: error.body["dependencies"] }),
+        ...(typeof error.body["code"] === "string"
+          ? { reason: error.body["code"] }
+          : {}),
       },
       requestId: error.requestId,
     };

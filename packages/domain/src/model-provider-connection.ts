@@ -7,6 +7,7 @@ import { isModelProvider } from "@osva-ai/contracts";
 
 import { DomainInvariantError } from "./errors.js";
 import { copyInstant, requireNonEmptyString } from "./internals.js";
+import type { ModelResourceLifecycleStatus } from "./model-profile.js";
 
 export interface ModelProviderConnectionProps {
   readonly id: ModelProviderConnectionId;
@@ -14,6 +15,8 @@ export interface ModelProviderConnectionProps {
   readonly key: string;
   readonly name: string;
   readonly provider: ModelProvider;
+  readonly status?: ModelResourceLifecycleStatus;
+  readonly archivedAt?: Date;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -24,6 +27,8 @@ export class ModelProviderConnection {
   readonly key: string;
   readonly name: string;
   readonly provider: ModelProvider;
+  readonly status: ModelResourceLifecycleStatus;
+  readonly archivedAt: Date | undefined;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 
@@ -33,6 +38,11 @@ export class ModelProviderConnection {
     this.key = props.key;
     this.name = props.name;
     this.provider = props.provider;
+    this.status = props.status ?? "ACTIVE";
+    this.archivedAt =
+      this.status === "ARCHIVED" && props.archivedAt !== undefined
+        ? copyInstant(props.archivedAt)
+        : undefined;
     this.createdAt = props.createdAt;
     this.updatedAt = props.updatedAt;
   }
@@ -61,6 +71,8 @@ export class ModelProviderConnection {
         key: requireNonEmptyString(props.key, "ModelProviderConnection.key"),
         name: requireNonEmptyString(props.name, "ModelProviderConnection.name"),
         provider: props.provider,
+        status: props.status ?? "ACTIVE",
+        archivedAt: props.archivedAt,
         createdAt: copyInstant(props.createdAt),
         updatedAt: copyInstant(props.updatedAt),
       }),
@@ -74,6 +86,25 @@ export class ModelProviderConnection {
       key: this.key,
       name: requireNonEmptyString(name, "ModelProviderConnection.name"),
       provider: this.provider,
+      status: this.status,
+      archivedAt: this.archivedAt,
+      createdAt: this.createdAt,
+      updatedAt: copyInstant(updatedAt),
+    });
+  }
+
+  withLifecycle(
+    status: ModelResourceLifecycleStatus,
+    updatedAt: Date,
+  ): ModelProviderConnection {
+    return ModelProviderConnection.create({
+      id: this.id,
+      workspaceId: this.workspaceId,
+      key: this.key,
+      name: this.name,
+      provider: this.provider,
+      status,
+      archivedAt: status === "ARCHIVED" ? updatedAt : undefined,
       createdAt: this.createdAt,
       updatedAt: copyInstant(updatedAt),
     });

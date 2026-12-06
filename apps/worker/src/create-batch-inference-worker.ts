@@ -4,6 +4,13 @@ import type {
   InferenceBudgetAdmissionPort,
   SecretResolver,
 } from "@osva-ai/contracts";
+import { PROVIDER_CREDENTIAL_RESOLUTION_PURPOSES } from "@osva-ai/contracts";
+import type { ExternalSecretAuthorization } from "@osva-ai/contracts/external-secret-policy";
+import {
+  pinnedProviderCredentialFetch,
+  resolveProviderConnectionCredential,
+} from "@osva/adapters-model-provider-connectivity";
+import type { ResolveManagedProviderCredential } from "@osva/domain";
 import type { Database } from "@osva/db";
 import {
   PostgresBatchInferenceJobRepository,
@@ -37,6 +44,12 @@ export interface BatchInferenceWorkerBundle {
 export function createBatchInferenceWorkerBundle(input: {
   readonly database: Database;
   readonly secretResolver: SecretResolver;
+  readonly managedCredentials?: ResolveManagedProviderCredential;
+  readonly externalSecretAllowlist?: ReadonlySet<string>;
+  readonly externalSecretAuthorization?: ExternalSecretAuthorization;
+  readonly envApiKeys?: Partial<
+    Record<"OPENAI" | "ANTHROPIC" | "GOOGLE_GEMINI", string | undefined>
+  >;
   readonly clock: { now(): Date };
   readonly batchLimit: number;
   readonly workerId?: string;
@@ -76,15 +89,31 @@ export function createBatchInferenceWorkerBundle(input: {
       throw new Error("provider connection missing");
     }
     const credentialRef = connectionVersion.credentialRef;
-    if (credentialRef === undefined) {
+    if (credentialRef === undefined && input.envApiKeys === undefined) {
       throw new Error("provider credentials missing");
     }
-    const apiKey = await input.secretResolver.resolve(credentialRef);
     const endpoint = connectionVersion.endpoint;
+    const apiKey = await resolveProviderConnectionCredential({
+      workspaceId: job.workspaceId,
+      provider: version.provider,
+      endpoint,
+      credentialRef,
+      purpose: PROVIDER_CREDENTIAL_RESOLUTION_PURPOSES.MODEL_PROVIDER_EXECUTION,
+      secretResolver: input.secretResolver,
+      envApiKeys: input.envApiKeys ?? {},
+      allowlist: input.externalSecretAllowlist,
+      externalSecretAuthorization: input.externalSecretAuthorization,
+      managedCredentials: input.managedCredentials,
+    });
+    const fetchImpl = await pinnedProviderCredentialFetch({
+      provider: version.provider,
+      endpoint,
+    });
     return createBatchInferenceProviderAdapter({
       provider: version.provider,
       apiKey,
       baseURL: endpoint?.baseUrl,
+      fetch: fetchImpl,
       timeout: 120_000,
     });
   };

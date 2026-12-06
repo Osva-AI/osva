@@ -39,6 +39,10 @@
     "./office-observability": {
       "types": "./dist/office-observability-projection.d.ts",
       "import": "./dist/office-observability-projection.js"
+    },
+    "./model-provider-operator-failure": {
+      "types": "./dist/model-provider-operator-failure.d.ts",
+      "import": "./dist/model-provider-operator-failure.js"
     }
   },
   "scripts": {

@@ -10,6 +10,7 @@ import { V1_HTTP_ROUTES as knowledgeHttpRoutes } from "../src/knowledge-http.js"
 import { V1_HTTP_ROUTES as memoryHttpRoutes } from "../src/memory-http.js";
 import { V1_HTTP_ROUTES as modelProfileHttpRoutes } from "../src/model-profile-http.js";
 import { V1_HTTP_ROUTES as modelProviderConnectionHttpRoutes } from "../src/model-provider-connection-http.js";
+import { V1_HTTP_ROUTES as managedCredentialHttpRoutes } from "../src/managed-credential-http.js";
 import { V1_HTTP_ROUTES as officeHttpRoutes } from "../src/office-http.js";
 import { V1_HTTP_ROUTES as builderHttpRoutes } from "../src/builder-http.js";
 import { V1_HTTP_ROUTES as batchInferenceHttpRoutes } from "../src/batch-inference-http.js";
@@ -47,6 +48,7 @@ const HANDLER_ROUTE_EXPORTS: Readonly<
   "agent-http": agentHttpRoutes,
   "model-profile-http": modelProfileHttpRoutes,
   "model-provider-connection-http": modelProviderConnectionHttpRoutes,
+  "managed-credential-http": managedCredentialHttpRoutes,
   "connector-http": connectorHttpRoutes,
   "memory-http": memoryHttpRoutes,
   "artifact-http": artifactHttpRoutes,

@@ -34,6 +34,9 @@ export const modelProviderConnectionIdSchema =
   osvaIdSchema<"ModelProviderConnectionId">();
 export const modelProviderConnectionVersionIdSchema =
   osvaIdSchema<"ModelProviderConnectionVersionId">();
+export const managedCredentialIdSchema = osvaIdSchema<"ManagedCredentialId">();
+export const managedCredentialVersionIdSchema =
+  osvaIdSchema<"ManagedCredentialVersionId">();
 export const evaluationIdSchema = osvaIdSchema<"EvaluationId">();
 export const memoryNamespaceIdSchema = osvaIdSchema<"MemoryNamespaceId">();
 export const evaluationSuiteIdSchema = osvaIdSchema<"EvaluationSuiteId">();

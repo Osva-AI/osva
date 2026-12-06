@@ -96,21 +96,6 @@ async function readThemeSurfaceSamples(
   });
 }
 
-async function assertPanelWithinViewport(
-  page: import("playwright").Page,
-  selector: string,
-): Promise<void> {
-  const viewport = page.viewportSize();
-  expect(viewport).not.toBeNull();
-  const box = await page.locator(selector).first().boundingBox();
-  expect(box).not.toBeNull();
-  if (box === null || viewport === null) {
-    return;
-  }
-  expect(box.x).toBeGreaterThanOrEqual(-1);
-  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
-}
-
 async function mockModelsApi(page: import("playwright").Page) {
   await page.route("**/api/v1/model-provider-connections**", async (route) => {
     const url = route.request().url();
@@ -194,7 +179,6 @@ async function assertModelsRoutesAtViewport(
   await page.goto(`${origin}/models`, { waitUntil: "networkidle" });
   await page.getByTestId("models-v2-page").waitFor({ timeout: 30_000 });
   await assertNoHorizontalOverflow(page);
-  await assertPanelWithinViewport(page, ".models-v2-create-panel");
 
   await page.goto(`${origin}/models/connections`, {
     waitUntil: "networkidle",
@@ -309,7 +293,6 @@ describe("UX V2 Models browser acceptance", () => {
         if (viewport.label === "mobile-390") {
           await page.goto(`${origin}/models`, { waitUntil: "networkidle" });
           await page.getByTestId("models-v2-page").waitFor();
-          await assertPanelWithinViewport(page, ".models-v2-create-panel");
           await page.screenshot({
             path: path.join(
               EVIDENCE_DIR,

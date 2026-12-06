@@ -8,6 +8,7 @@ out/
 coverage/
 .turbo/
 .osva/
+osva-design-reference/
 .acceptance-evidence/
 artifacts/
 .release/

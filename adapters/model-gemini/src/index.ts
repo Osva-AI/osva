@@ -9,6 +9,7 @@ export {
 export {
   GEMINI_DEFAULT_API_BASE_URL,
   describeGeminiOutboundGenerateContentRequest,
+  geminiApiKeyHeaders,
   geminiGenerateContentPathname,
   normalizeGeminiProviderBaseUrl,
   type GeminiOutboundGenerateContentMetadataV1,

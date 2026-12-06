@@ -5,6 +5,7 @@ export const CONTROL_PLANE_RESOURCE_KINDS = {
   connector: "connector",
   modelProfile: "model_profile",
   modelProviderConnection: "model_provider_connection",
+  managedCredential: "managed_credential",
   workflow: "workflow",
   workflowRun: "workflow_run",
   approvalRequest: "approval_request",

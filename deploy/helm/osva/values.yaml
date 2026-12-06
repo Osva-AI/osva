@@ -99,6 +99,8 @@ ingress:
 # When set, those URLs are omitted from the ConfigMap.
 existingSecret: ""
 # Optional chart-rendered Secret for extra keys (API keys, not a DSN replacement).
+# Put OSVA_CREDENTIAL_MASTER_KEY here or in existingSecret. Do not commit key material
+# in this file. Leave it unset until managed credentials are used.
 # Mutually exclusive with existingSecret. The pre-install migration Job cannot
 # read this Secret; supply database.url or existingSecret for migrate.
 secretEnv: {}

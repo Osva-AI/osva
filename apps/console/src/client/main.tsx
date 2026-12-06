@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./app";
+import { OsvaMotionProvider } from "./components/ui/osva-motion-provider";
 import { syncThemeFromPreference } from "./lib/theme-preference";
 import "./styles.css";
 
@@ -14,6 +15,8 @@ if (rootElement === null) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <OsvaMotionProvider>
+      <App />
+    </OsvaMotionProvider>
   </StrictMode>,
 );

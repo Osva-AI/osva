@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { AdvancedSettingsDisclosure } from "./advanced-settings-disclosure";
 import { SelectField } from "../ui/field";
 import {
   useModelProviderConnectionVersionsQuery,
@@ -13,6 +14,7 @@ export function ConnectionVersionPicker(props: {
   readonly value: string;
   readonly disabled?: boolean;
   readonly onChange: (connectionVersionId: string) => void;
+  readonly onConnectionIdChange?: (connectionId: string) => void;
 }) {
   const connectionsQuery = useModelProviderConnectionsListQuery();
   const workspaceId = useWorkspaceQueryScope();
@@ -61,6 +63,10 @@ export function ConnectionVersionPicker(props: {
     };
   }, [connectionId.length, connections, props.value]);
 
+  useEffect(() => {
+    props.onConnectionIdChange?.(connectionId);
+  }, [connectionId, props.onConnectionIdChange]);
+
   const versionOptions = useMemo(() => {
     const name = connectionNameById.get(connectionId) ?? "Connection";
     return (versionsQuery.data?.versions ?? []).map((version) => ({
@@ -94,8 +100,8 @@ export function ConnectionVersionPicker(props: {
       </SelectField>
       <SelectField
         id="model-profile-connection-version-select"
-        label="Connection version"
-        hint="Immutable version appended on the connection detail page."
+        label="Configuration version"
+        hint="Saved from the connection detail page when you update a provider connection."
         value={props.value}
         disabled={
           props.disabled ||
@@ -113,12 +119,11 @@ export function ConnectionVersionPicker(props: {
       </SelectField>
       {connectionId.length > 0 && versionOptions.length === 0 ? (
         <p className="muted" role="status">
-          This connection has no versions yet. Append one on the connection
-          detail page, then return here.
+          This connection has no configuration yet. Update the connection, then
+          return here.
         </p>
       ) : null}
-      <details className="models-v2-tech-details">
-        <summary>Advanced: paste connection version ID</summary>
+      <AdvancedSettingsDisclosure label="Paste configuration version ID">
         <label
           className="visually-hidden"
           htmlFor="model-profile-connection-version"
@@ -133,7 +138,7 @@ export function ConnectionVersionPicker(props: {
           disabled={props.disabled}
           onChange={(event) => props.onChange(event.target.value)}
         />
-      </details>
+      </AdvancedSettingsDisclosure>
     </div>
   );
 }

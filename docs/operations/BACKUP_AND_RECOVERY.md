@@ -30,3 +30,14 @@ OSVA expects secrets via environment variables or Kubernetes Secrets (`OSVA_DATA
 
 - OSVA does not back up external secret stores.
 - Document secret rotation separately from application upgrades.
+
+### Managed credential master key (after migration `0046`)
+
+Workspace provider keys stored as **managed credentials** are encrypted in PostgreSQL. The **32-byte AES-256 master key** lives only in operator configuration (`OSVA_CREDENTIAL_MASTER_KEY_FILE` or `OSVA_CREDENTIAL_MASTER_KEY`, plus `OSVA_CREDENTIAL_KEY_ID`), not in the database.
+
+- **Back up the key file or secret value** with the same discipline as database backups. Store it outside the PostgreSQL volume.
+- **Recovery:** Restore PostgreSQL **and** the **same** key bytes that encrypted existing `managed_credential_versions` rows. A backup of the database alone is insufficient to decrypt credentials after key loss.
+- **Consequences of loss or replacement:** Existing ciphertext becomes unreadable; managed create/rotate/resolve fail until a new key is provisioned and operators re-enter provider keys. Do not reuse a `OSVA_CREDENTIAL_KEY_ID` label with different key material.
+- **Compose / Helm:** Web and worker must receive **identical** key configuration. See [`../deployment/CONFIGURATION.md`](../deployment/CONFIGURATION.md).
+
+External (environment) provider secrets remain operator-managed; scoped grants are documented in [`../contracts/SECRET_RESOLVER_CONTRACT.md`](../contracts/SECRET_RESOLVER_CONTRACT.md).

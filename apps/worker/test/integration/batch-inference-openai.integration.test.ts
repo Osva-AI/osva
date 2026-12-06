@@ -18,7 +18,23 @@ import {
 import { CreateApiKey, Workspace } from "@osva/domain";
 import { sha256IntegrityOf } from "@osva/adapters-runtime-typescript";
 import { createBatchInferenceWorkerBundle } from "../../src/create-batch-inference-worker.js";
+import { loadExternalSecretAuthorization } from "@osva-ai/contracts/external-secret-policy";
 import { ProcessEnvSecretResolver } from "@osva/adapters-runtime-http";
+
+const OPENAI_TEST_SECRET_ENV = {
+  OPENAI_API_KEY: "test-key",
+  OSVA_EXTERNAL_SECRET_GRANTS: JSON.stringify([
+    {
+      workspaceId: "*",
+      purpose: "MODEL_PROVIDER",
+      provider: "OPENAI",
+      envName: "OPENAI_API_KEY",
+    },
+  ]),
+};
+const OPENAI_TEST_SECRET_AUTHORIZATION = loadExternalSecretAuthorization(
+  OPENAI_TEST_SECRET_ENV,
+);
 
 import { startFakeOpenAiBatchServer } from "../../../../adapters/model-openai/test/fake-openai-batch-server.js";
 import { startFakeAnthropicBatchServer } from "../../../../adapters/model-anthropic/test/fake-anthropic-batch-server.js";
@@ -231,6 +247,7 @@ describe("batch inference OpenAI vertical slice", () => {
           endpoint: {
             baseUrl: `${fakeOrigin}/v1`,
             allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
           },
           credentialRef: { key: "OPENAI_API_KEY" },
         },
@@ -292,6 +309,7 @@ describe("batch inference OpenAI vertical slice", () => {
           endpoint: {
             baseUrl: fakeOrigin,
             allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
           },
           credentialRef: { key: "ANTHROPIC_API_KEY" },
         },
@@ -352,6 +370,7 @@ describe("batch inference OpenAI vertical slice", () => {
           endpoint: {
             baseUrl: `${fakeOrigin}/v1beta`,
             allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
           },
           credentialRef: { key: "GOOGLE_GEMINI_API_KEY" },
         },
@@ -543,9 +562,8 @@ describe("batch inference OpenAI vertical slice", () => {
     const jobs = new PostgresBatchInferenceJobRepository(database);
     const bundle = createBatchInferenceWorkerBundle({
       database,
-      secretResolver: new ProcessEnvSecretResolver({
-        OPENAI_API_KEY: "test-key",
-      }),
+      secretResolver: new ProcessEnvSecretResolver(OPENAI_TEST_SECRET_ENV),
+      externalSecretAuthorization: OPENAI_TEST_SECRET_AUTHORIZATION,
       clock: { now: () => new Date() },
       batchLimit: 10,
     });
@@ -711,9 +729,8 @@ describe("batch inference OpenAI vertical slice", () => {
     );
     const bundle = createBatchInferenceWorkerBundle({
       database,
-      secretResolver: new ProcessEnvSecretResolver({
-        OPENAI_API_KEY: "test-key",
-      }),
+      secretResolver: new ProcessEnvSecretResolver(OPENAI_TEST_SECRET_ENV),
+      externalSecretAuthorization: OPENAI_TEST_SECRET_AUTHORIZATION,
       clock: { now: () => new Date() },
       batchLimit: 10,
     });
@@ -1222,18 +1239,16 @@ describe("batch inference OpenAI vertical slice", () => {
       const jobId = (created.body as { job: { id: string } }).job.id;
       const bundleA = createBatchInferenceWorkerBundle({
         database,
-        secretResolver: new ProcessEnvSecretResolver({
-          OPENAI_API_KEY: "test-key",
-        }),
+        secretResolver: new ProcessEnvSecretResolver(OPENAI_TEST_SECRET_ENV),
+        externalSecretAuthorization: OPENAI_TEST_SECRET_AUTHORIZATION,
         clock: { now: () => new Date() },
         batchLimit: 10,
         workerId: "integration-batch-worker-a",
       });
       const bundleB = createBatchInferenceWorkerBundle({
         database,
-        secretResolver: new ProcessEnvSecretResolver({
-          OPENAI_API_KEY: "test-key",
-        }),
+        secretResolver: new ProcessEnvSecretResolver(OPENAI_TEST_SECRET_ENV),
+        externalSecretAuthorization: OPENAI_TEST_SECRET_AUTHORIZATION,
         clock: { now: () => new Date() },
         batchLimit: 10,
         workerId: "integration-batch-worker-b",

@@ -26,6 +26,7 @@ import {
 } from "@osva/adapters-artifact-storage";
 import {
   ProcessEnvSecretResolver,
+  applyHermeticExternalSecretGrants,
   RuntimeCapabilityBridge,
   RuntimeExecutionBootstrapStore,
   createArtifactCapabilityRawHandler,
@@ -39,6 +40,14 @@ import {
   TrustedTypeScriptRuntimeAdapter,
 } from "@osva/adapters-runtime-typescript";
 import type { RuntimeAdapter } from "@osva-ai/contracts";
+import {
+  externalSecretAllowlistFromEnv,
+  loadExternalSecretAuthorization,
+} from "@osva-ai/contracts/external-secret-policy";
+import {
+  AesGcmCredentialEncryptor,
+  loadCredentialMasterKey,
+} from "@osva/adapters-credential-crypto";
 import {
   assertPostgresAndValkeyReady,
   checkDatabaseConnection,
@@ -55,6 +64,8 @@ import {
   PostgresMemoryNamespaceRepository,
   PostgresModelProfileRepository,
   PostgresModelProviderConnectionRepository,
+  PostgresManagedCredentialRepository,
+  PostgresSecurityAuditEventRepository,
   PostgresKnowledgeRepository,
   PostgresToolRepository,
   PostgresRunRepository,
@@ -94,6 +105,7 @@ import {
   mergeTrustedInferenceBudgetRuntimePolicy,
   InferenceRoutingCircuitBreakerStore,
   InferenceRoutingLatencyStore,
+  ResolveManagedProviderCredential,
 } from "@osva/domain";
 import { inferenceRoutingRuntimePolicySchema } from "@osva-ai/contracts/schemas";
 import type { InferenceRoutingPolicyVersionId } from "@osva-ai/contracts";
@@ -191,6 +203,7 @@ export function createWorkerProcess(
   ) => createDatabase({ connectionString }),
   dependencies: WorkerProcessDependencies = {},
 ): WorkerProcess {
+  env = applyHermeticExternalSecretGrants(env);
   const config = loadWorkerConfig(env);
   const artifactStorage = loadArtifactStorageConfig(env);
   const telemetryLifecycle =
@@ -300,6 +313,25 @@ export function createWorkerProcess(
         allowPrivateNetworks: config.mcpConnectorAllowPrivateNetworks,
       });
       const legacyModelProviders = composeModelProviders(env, dependencies);
+      const managedCredentialRepository =
+        new PostgresManagedCredentialRepository(database);
+      const credentialMasterKey = loadCredentialMasterKey(env);
+      const credentialEncryptor =
+        credentialMasterKey === undefined
+          ? undefined
+          : new AesGcmCredentialEncryptor(credentialMasterKey);
+      const externalSecretAllowlist = externalSecretAllowlistFromEnv(env);
+      const externalSecretAuthorization = loadExternalSecretAuthorization(env);
+      const resolveManagedProviderCredential =
+        new ResolveManagedProviderCredential({
+          credentials: managedCredentialRepository,
+          encryptor: credentialEncryptor,
+          securityAuditEvents: new PostgresSecurityAuditEventRepository(
+            database,
+          ),
+          clock,
+          ids: { createId: () => randomUUID() },
+        });
       const modelProviderConnectionResolver =
         new ModelProviderConnectionResolver({
           connections: modelProviderConnections,
@@ -316,6 +348,9 @@ export function createWorkerProcess(
                 env.GOOGLE_GEMINI_API_KEY?.trim(),
             },
           },
+          managedCredentials: resolveManagedProviderCredential,
+          externalSecretAllowlist,
+          externalSecretAuthorization,
         });
       const modelGatewayBase = new ModelGateway({
         modelProfiles,
@@ -774,6 +809,9 @@ export function createWorkerProcess(
       const batchInferenceBundle = createBatchInferenceWorkerBundle({
         database,
         secretResolver: new ProcessEnvSecretResolver(env),
+        managedCredentials: resolveManagedProviderCredential,
+        externalSecretAllowlist,
+        externalSecretAuthorization,
         clock,
         batchLimit:
           config.recoveryBatchLimit > 0 ? config.recoveryBatchLimit : 20,

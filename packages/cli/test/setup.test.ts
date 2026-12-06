@@ -278,11 +278,18 @@ describe("osva setup preflight", () => {
   it("warns on untested host platforms", async () => {
     const report = await runSetupPipeline(
       setupOptions({ webPort: 40_010, mcpPort: 40_011 }),
-      { spawn: healthyDockerSpawn(), platform: "freebsd" },
+      {
+        spawn: healthyDockerSpawn(),
+        platform: "freebsd",
+        // Isolate host-platform behavior from loopback port contention on shared CI hosts.
+        probeLoopbackPort: async () => ({ kind: "available" }),
+      },
     );
-    expect(
-      report.checks.find((check) => check.id === "host_platform")?.status,
-    ).toBe("WARN");
+    const hostPlatform = report.checks.find(
+      (check) => check.id === "host_platform",
+    );
+    expect(hostPlatform?.status).toBe("WARN");
+    expect(report.checks.some((check) => check.status === "FAIL")).toBe(false);
     expect(report.result).toBe("warn");
   });
 

@@ -21,7 +21,12 @@ export function describeModelsExecuteRoleRequirement(): string {
 export function formatConnectionCredentialStatus(
   version: Pick<ModelProviderConnectionVersionResource, "credential">,
 ): string {
-  return version.credential?.configured === true ? "Configured" : "Not set";
+  if (version.credential?.configured !== true) {
+    return "Not set";
+  }
+  return version.credential.source === "managed"
+    ? "API key"
+    : "External secret reference";
 }
 
 export function formatConnectionEndpointSummary(

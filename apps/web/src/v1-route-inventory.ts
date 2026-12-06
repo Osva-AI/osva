@@ -3,6 +3,7 @@ import { V1_HTTP_ROUTES as apiKeyHttpRoutes } from "./api-key-http.js";
 import { V1_HTTP_ROUTES as agentHttpRoutes } from "./agent-http.js";
 import { V1_HTTP_ROUTES as modelProfileHttpRoutes } from "./model-profile-http.js";
 import { V1_HTTP_ROUTES as modelProviderConnectionHttpRoutes } from "./model-provider-connection-http.js";
+import { V1_HTTP_ROUTES as managedCredentialHttpRoutes } from "./managed-credential-http.js";
 import { V1_HTTP_ROUTES as connectorHttpRoutes } from "./connector-http.js";
 import { V1_HTTP_ROUTES as memoryHttpRoutes } from "./memory-http.js";
 import { V1_HTTP_ROUTES as artifactHttpRoutes } from "./artifact-http.js";
@@ -38,6 +39,7 @@ export const V1_ROUTE_INVENTORY = [
     "model-provider-connection-http",
     modelProviderConnectionHttpRoutes,
   ),
+  ...withModule("managed-credential-http", managedCredentialHttpRoutes),
   ...withModule("connector-http", connectorHttpRoutes),
   ...withModule("memory-http", memoryHttpRoutes),
   ...withModule("artifact-http", artifactHttpRoutes),
@@ -63,6 +65,7 @@ export const V1_HANDLER_MODULES = [
   "agent-http",
   "model-profile-http",
   "model-provider-connection-http",
+  "managed-credential-http",
   "connector-http",
   "memory-http",
   "artifact-http",

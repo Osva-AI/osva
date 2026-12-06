@@ -277,6 +277,30 @@
       "tag": "0045_inference_budget_recovery",
       "file": "0045_inference_budget_recovery.sql",
       "sha256": "71f8cf21b92ca71979dbd254a6fd4f0eb930c01b858107ad5cc6951e74322f64"
+    },
+    {
+      "idx": 46,
+      "tag": "0046_managed_credentials",
+      "file": "0046_managed_credentials.sql",
+      "sha256": "d193c41fa8548598cdcc1b7923097dd414795ef17804dcf55b0db11e30996e1d"
+    },
+    {
+      "idx": 47,
+      "tag": "0047_credential_security_closure",
+      "file": "0047_credential_security_closure.sql",
+      "sha256": "c993a5112ba6173565adf7a66f5524d963aa403483dd24adcdefc21159caeed5"
+    },
+    {
+      "idx": 48,
+      "tag": "0048_model_resource_lifecycle",
+      "file": "0048_model_resource_lifecycle.sql",
+      "sha256": "86f20b046156fba5ab94de89a8c350f99913db6618070f1ead75d171d0462d80"
+    },
+    {
+      "idx": 49,
+      "tag": "0049_model_connectivity_verification",
+      "file": "0049_model_connectivity_verification.sql",
+      "sha256": "2e3e1b023e18a50002c91087cbaa309728abb296a968ff07c0aae3e155f17edd"
     }
   ]
 }

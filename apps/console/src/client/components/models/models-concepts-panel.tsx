@@ -2,25 +2,27 @@ export function ModelsConceptsPanel() {
   return (
     <details className="models-v2-concepts-details panel">
       <summary className="models-v2-concepts-summary">
-        How models work in OSVA
+        How AI models work in OSVA
       </summary>
       <p className="muted models-v2-concepts-lead">
-        Provider connections hold credentials and endpoints. Model profiles hold
-        immutable versions agents bind in Studio.
+        An AI provider gives OSVA access to an AI account. A model configuration
+        selects one model from that account. One provider, such as OpenAI
+        Production, can support a customer support model and a research model.
       </p>
       <div className="models-v2-concepts-grid">
         <article className="models-v2-concept-card">
-          <p className="models-v2-concept-title">Provider connections</p>
+          <p className="models-v2-concept-title">AI providers</p>
           <p className="muted">
-            Workspace-owned endpoints and secret references. Credentials are
-            never shown after save.
+            Account access for a provider. API keys are encrypted and are not
+            shown again after you save them.
           </p>
         </article>
         <article className="models-v2-concept-card">
-          <p className="models-v2-concept-title">Model profiles</p>
+          <p className="models-v2-concept-title">Models</p>
           <p className="muted">
-            Named bundles of immutable versions with provider model ids and
-            optional connection bindings.
+            Reusable names and model identifiers with version history. Updating
+            a configuration creates a new version without changing agents
+            already pinned to an earlier one.
           </p>
         </article>
       </div>

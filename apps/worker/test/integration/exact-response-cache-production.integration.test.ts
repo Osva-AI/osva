@@ -200,6 +200,7 @@ describe("exact-response cache production worker composition", () => {
           endpoint: {
             baseUrl: `${fakeOrigin}/v1`,
             allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
           },
           credentialRef: { key: "OPENAI_API_KEY" },
         },

@@ -59,9 +59,13 @@ describe("M20.7.3 connection-bound outbound URL", () => {
     expect(parsed.pathname).toBe(
       `/v1beta${geminiGenerateContentPathname("gemini-3.6-flash")}`,
     );
-    expect(parsed.searchParams.has("key")).toBe(true);
+    expect(parsed.search).not.toContain("key=");
+    expect(parsed.search).not.toContain("present-not-logged");
     expect(init.method).toBe("POST");
-    expect(init.headers).toMatchObject({ "content-type": "application/json" });
+    expect(init.headers).toMatchObject({
+      "content-type": "application/json",
+      "x-goog-api-key": "present-not-logged",
+    });
   });
 
   it("describes safe outbound metadata without secrets", () => {
@@ -77,7 +81,7 @@ describe("M20.7.3 connection-bound outbound URL", () => {
       hostname: "generativelanguage.googleapis.com",
       pathname: "/models/gemini-3.6-flash:generateContent",
       effectiveModelId: "gemini-3.6-flash",
-      authMechanism: "query_key",
+      authMechanism: "x-goog-api-key",
       credentialPresent: true,
       structuredOutputField: "responseJsonSchema",
     });

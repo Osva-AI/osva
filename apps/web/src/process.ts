@@ -4,6 +4,14 @@ import type {
   BatchInferenceJobId,
   WorkflowEventId,
 } from "@osva-ai/contracts";
+import {
+  externalSecretAllowlistFromEnv,
+  loadExternalSecretAuthorization,
+} from "@osva-ai/contracts/external-secret-policy";
+import {
+  AesGcmCredentialEncryptor,
+  loadCredentialMasterKey,
+} from "@osva/adapters-credential-crypto";
 import type { Server } from "node:http";
 import {
   BullMqJobQueue,
@@ -41,7 +49,10 @@ import {
   PostgresAgentRepository,
   PostgresConnectorRepository,
   PostgresModelProfileRepository,
+  PostgresModelConnectivityVerificationRepository,
+  PostgresModelResourceLifecycle,
   PostgresModelProviderConnectionRepository,
+  PostgresManagedCredentialRepository,
   PostgresToolRepository,
   PostgresRunRepository,
   PostgresRunCheckpointRepository,
@@ -104,11 +115,16 @@ import {
   AuthenticateApiKey,
   createApiKeyApplication,
   IdentityApplication,
+  ManagedCredentialApplication,
+  ResolveManagedProviderCredential,
 } from "@osva/domain";
 import { PostgresEvaluationRepository } from "@osva/db";
 import { createMcpClientPool } from "@osva/adapters-mcp-client";
 import { readMcpRuntimePolicyFromEnv } from "./mcp-runtime-config.js";
-import { ProcessEnvSecretResolver } from "@osva/adapters-runtime-http";
+import {
+  ProcessEnvSecretResolver,
+  applyHermeticExternalSecretGrants,
+} from "@osva/adapters-runtime-http";
 import { ModelGateway } from "@osva/model-gateway";
 import {
   GenerateBuilderProposalFromNaturalLanguage,
@@ -131,6 +147,7 @@ import {
 } from "@osva/orchestration";
 
 import { loadWebConfig, type WebConfig } from "./config.js";
+import { logModelProviderConnectivityTestFailure } from "./model-provider-connectivity-log.js";
 import { ModelProviderConnectionResolver } from "./model-provider-connection-resolver.js";
 import { createWebApplication } from "./http.js";
 import {
@@ -184,6 +201,7 @@ export function createWebProcess(
   queueFactory?: (valkeyUrl: string) => PingableJobQueue,
   dependencies: WebProcessDependencies = {},
 ): WebProcess {
+  env = applyHermeticExternalSecretGrants(env);
   const config = loadWebConfig(env);
   const artifactStorage = loadArtifactStorageConfig(env);
   const telemetryLifecycle =
@@ -206,8 +224,11 @@ export function createWebProcess(
   const workspaces = new PostgresWorkspaceRepository(database);
   const apiKeys = new PostgresApiKeyRepository(database);
   const modelProfiles = new PostgresModelProfileRepository(database);
+  const modelConnectivityVerifications =
+    new PostgresModelConnectivityVerificationRepository(database);
   const modelProviderConnections =
     new PostgresModelProviderConnectionRepository(database);
+  const modelResourceLifecycle = new PostgresModelResourceLifecycle(database);
   const batchInferenceJobs = new PostgresBatchInferenceJobRepository(database);
   const batchInferencePolicies =
     new PostgresWorkspaceBatchInferencePolicyRepository(database);
@@ -220,12 +241,46 @@ export function createWebProcess(
   const inferenceBudgetAdmission =
     new PostgresInferenceBudgetAdmissionRepository(database);
   const legacyModelProviders = composeLegacyModelProviders(env);
+  const clock = { now: () => new Date() };
+  const ids = { createId: () => randomUUID() };
+  const identitySecurityAuditEvents = new PostgresSecurityAuditEventRepository(
+    database,
+  );
+  const managedCredentialRepository = new PostgresManagedCredentialRepository(
+    database,
+  );
+  const credentialMasterKey = loadCredentialMasterKey(env);
+  const credentialEncryptor =
+    credentialMasterKey === undefined
+      ? undefined
+      : new AesGcmCredentialEncryptor(credentialMasterKey);
+  const externalSecretAllowlist = externalSecretAllowlistFromEnv(env);
+  const externalSecretAuthorization = loadExternalSecretAuthorization(env);
+  const resolveManagedProviderCredential = new ResolveManagedProviderCredential(
+    {
+      credentials: managedCredentialRepository,
+      encryptor: credentialEncryptor,
+      securityAuditEvents: identitySecurityAuditEvents,
+      clock,
+      ids,
+    },
+  );
+  const managedCredentials = new ManagedCredentialApplication({
+    credentials: managedCredentialRepository,
+    encryptor: credentialEncryptor,
+    securityAuditEvents: identitySecurityAuditEvents,
+    clock,
+    ids,
+  });
   const modelProviderConnectionResolver = new ModelProviderConnectionResolver({
     connections: modelProviderConnections,
     modelProfiles,
     secretResolver: new ProcessEnvSecretResolver(env),
     legacyProviders: legacyModelProviders,
     policy: { envApiKeys: modelProviderEnvApiKeys(env) },
+    managedCredentials: resolveManagedProviderCredential,
+    externalSecretAllowlist,
+    externalSecretAuthorization,
   });
   const tools = new PostgresToolRepository(database);
   const modelGateway = new ModelGateway({
@@ -276,17 +331,12 @@ export function createWebProcess(
   });
   const memoryNamespaces = new PostgresMemoryNamespaceRepository(database);
   const artifactsRepository = new PostgresArtifactRepository(database);
-  const clock = { now: () => new Date() };
-  const ids = { createId: () => randomUUID() };
   const authenticateApiKey = new AuthenticateApiKey({ apiKeys, clock });
   const identityUsers = new PostgresUserRepository(database);
   const identityWorkspaceMemberships =
     new PostgresWorkspaceMembershipRepository(database);
   const identityWorkspaces = new PostgresWorkspaceRepository(database);
   const identityLifecycle = new PostgresIdentityLifecycleRepository(database);
-  const identitySecurityAuditEvents = new PostgresSecurityAuditEventRepository(
-    database,
-  );
   const identityOrganizationMemberships =
     new PostgresOrganizationMembershipRepository(database);
   const identityApplication = new IdentityApplication({
@@ -467,18 +517,42 @@ export function createWebProcess(
         workspaces,
         clock,
         ids,
+        lifecycle: modelResourceLifecycle,
+        securityAuditEvents: identitySecurityAuditEvents,
+        connectivityVerifications: modelConnectivityVerifications,
+        managedCredentials: managedCredentialRepository,
       }),
+      providerModelDiscovery: modelProviderConnectionResolver,
       modelProviderConnections: createModelProviderConnectionApplication({
         connections: modelProviderConnections,
         modelProfiles,
         workspaces,
         tester: {
-          test: (input) =>
-            modelProviderConnectionResolver.testConnection(input),
+          test: async (input) => {
+            const result =
+              await modelProviderConnectionResolver.testConnection(input);
+            if (result.status === "FAILED") {
+              logModelProviderConnectivityTestFailure({
+                provider: input.connection.provider,
+                model: input.model,
+                connectionVersionId: input.version.id,
+                code: result.code,
+                diagnostics: result.verificationDiagnostics,
+              });
+            }
+            return result;
+          },
         },
         clock,
         ids,
+        managedCredentials: managedCredentialRepository,
+        externalSecretAllowlist,
+        externalSecretAuthorization,
+        lifecycle: modelResourceLifecycle,
+        securityAuditEvents: identitySecurityAuditEvents,
+        connectivityVerifications: modelConnectivityVerifications,
       }),
+      managedCredentials,
       tools: createToolApplication({
         tools,
         workspaces,

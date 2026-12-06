@@ -132,6 +132,44 @@ export async function startFakeAnthropicMessagesServer(): Promise<FakeAnthropicM
         return;
       }
 
+      if (prompt === "Reply with exactly: ok") {
+        const maxTokens = extractMaxTokens(body);
+        if (maxTokens !== undefined && maxTokens <= 1) {
+          res.writeHead(200, {
+            "content-type": "application/json",
+            "request-id": "req_connectivity_budget_1",
+          });
+          res.end(
+            JSON.stringify({
+              id: "msg_connectivity_budget",
+              type: "message",
+              role: "assistant",
+              model: "claude-sonnet-5-5",
+              stop_reason: "max_tokens",
+              content: [],
+              usage: { input_tokens: 12, output_tokens: 1 },
+            }),
+          );
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": "application/json",
+          "request-id": "req_connectivity_ok",
+        });
+        res.end(
+          JSON.stringify({
+            id: "msg_connectivity_ok",
+            type: "message",
+            role: "assistant",
+            model: "claude-sonnet-5-5",
+            stop_reason: "end_turn",
+            content: [{ type: "text", text: "ok" }],
+            usage: { input_tokens: 12, output_tokens: 2 },
+          }),
+        );
+        return;
+      }
+
       if (prompt === "empty") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
@@ -460,6 +498,14 @@ function writeAnthropicMessagesStream(res: http.ServerResponse): void {
   });
   sse("message_stop", { type: "message_stop" });
   res.end();
+}
+
+function extractMaxTokens(body: unknown): number | undefined {
+  if (body === null || typeof body !== "object") {
+    return undefined;
+  }
+  const maxTokens = (body as Record<string, unknown>).max_tokens;
+  return typeof maxTokens === "number" ? maxTokens : undefined;
 }
 
 function extractPrompt(body: unknown): string {

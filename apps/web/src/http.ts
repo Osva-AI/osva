@@ -1,3 +1,4 @@
+import type { ModelProviderConnectionResolver } from "@osva/adapters-model-provider-connectivity";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import http from "node:http";
 import {
@@ -22,6 +23,7 @@ import type {
   MemoryApplication,
   ModelProfileApplication,
   ModelProviderConnectionApplication,
+  ManagedCredentialApplication,
   ToolApplication,
   WorkflowApplication,
   ApiKeyApplication,
@@ -56,6 +58,7 @@ import {
   type InferenceBudgetHttpServices,
 } from "./inference-budget-http.js";
 import { handleModelProviderConnectionRegistryRequest } from "./model-provider-connection-http.js";
+import { handleManagedCredentialRequest } from "./managed-credential-http.js";
 import { handleToolRegistryRequest } from "./tool-http.js";
 import {
   handleRunObservabilityRequest,
@@ -108,6 +111,7 @@ import {
 } from "./security-request-context.js";
 import { sendV1Error } from "./v1-api-error.js";
 import { authorizeHumanControlPlaneRequest } from "./v1-control-plane-access.js";
+import { logHumanControlPlaneDenial } from "./human-control-plane-denial-log.js";
 import { assertTrustedOrigin } from "./human-auth-csrf.js";
 import {
   consumeHttpRateLimit,
@@ -134,6 +138,8 @@ export interface CreateWebApplicationOptions {
   readonly evaluations: EvaluationHttpServices;
   readonly modelProfiles: ModelProfileApplication;
   readonly modelProviderConnections: ModelProviderConnectionApplication;
+  readonly providerModelDiscovery?: ModelProviderConnectionResolver;
+  readonly managedCredentials: ManagedCredentialApplication;
   readonly tools: ToolApplication;
   readonly runs: RunHttpServices;
   readonly runLiveStream: RunLiveStreamHttpServices;
@@ -212,6 +218,7 @@ async function handleRequest(
                 options.evaluations,
                 options.modelProfiles,
                 options.modelProviderConnections,
+                options.managedCredentials,
                 options.tools,
                 options.runs,
                 options.runLiveStream,
@@ -227,6 +234,7 @@ async function handleRequest(
                 options.batchInference,
                 options.inferenceRouting,
                 options.inferenceBudget,
+                options.providerModelDiscovery,
                 options.rateLimit,
                 options.humanAuth,
               );
@@ -254,6 +262,7 @@ async function handleRequestWithContext(
   evaluations: EvaluationHttpServices,
   modelProfiles: ModelProfileApplication,
   modelProviderConnections: ModelProviderConnectionApplication,
+  managedCredentials: ManagedCredentialApplication,
   tools: ToolApplication,
   runs: RunHttpServices,
   runLiveStream: RunLiveStreamHttpServices,
@@ -269,6 +278,7 @@ async function handleRequestWithContext(
   batchInference: BatchInferenceHttpServices | undefined,
   inferenceRouting: InferenceRoutingHttpServices | undefined,
   inferenceBudget: InferenceBudgetHttpServices | undefined,
+  providerModelDiscovery: ModelProviderConnectionResolver | undefined,
   rateLimit: HttpRateLimitContext | undefined,
   humanAuth: HumanAuthHttpServices | undefined,
 ): Promise<void> {
@@ -438,11 +448,18 @@ async function handleRequestWithContext(
         method !== "HEAD" &&
         !assertTrustedOrigin(request, humanAuth.trustedOrigins)
       ) {
+        const requestId = resolveRequestId();
+        logHumanControlPlaneDenial({
+          requestId,
+          method,
+          pathname: path,
+          reason: "untrusted_origin",
+        });
         sendV1Error(
           response,
           403,
           PUBLIC_API_ERROR_CODES.PERMISSION_DENIED,
-          resolveRequestId(),
+          requestId,
         );
         return;
       }
@@ -475,6 +492,7 @@ async function handleRequestWithContext(
               evaluations,
               modelProfiles,
               modelProviderConnections,
+              managedCredentials,
               tools,
               runs,
               runLiveStream,
@@ -490,6 +508,7 @@ async function handleRequestWithContext(
               batchInference,
               inferenceRouting,
               inferenceBudget,
+              providerModelDiscovery,
             ),
         );
       } catch (error) {
@@ -543,6 +562,7 @@ async function handleRequestWithContext(
     evaluations,
     modelProfiles,
     modelProviderConnections,
+    managedCredentials,
     tools,
     runs,
     runLiveStream,
@@ -558,6 +578,7 @@ async function handleRequestWithContext(
     batchInference,
     inferenceRouting,
     inferenceBudget,
+    providerModelDiscovery,
   );
 }
 
@@ -575,6 +596,7 @@ async function dispatchV1ControlPlaneRequest(
   evaluations: EvaluationHttpServices,
   modelProfiles: ModelProfileApplication,
   modelProviderConnections: ModelProviderConnectionApplication,
+  managedCredentials: ManagedCredentialApplication,
   tools: ToolApplication,
   runs: RunHttpServices,
   runLiveStream: RunLiveStreamHttpServices,
@@ -590,6 +612,7 @@ async function dispatchV1ControlPlaneRequest(
   batchInference: BatchInferenceHttpServices | undefined,
   inferenceRouting: InferenceRoutingHttpServices | undefined,
   inferenceBudget: InferenceBudgetHttpServices | undefined,
+  providerModelDiscovery: ModelProviderConnectionResolver | undefined,
 ): Promise<void> {
   const handledAuthContext = await handleAuthContextRequest(
     request,
@@ -686,6 +709,17 @@ async function dispatchV1ControlPlaneRequest(
     }
   }
 
+  const handledManagedCredentials = await handleManagedCredentialRequest(
+    request,
+    response,
+    method,
+    path,
+    managedCredentials,
+  );
+  if (handledManagedCredentials) {
+    return;
+  }
+
   const handledModelProviderConnections =
     await handleModelProviderConnectionRegistryRequest(
       request,
@@ -693,6 +727,7 @@ async function dispatchV1ControlPlaneRequest(
       method,
       path,
       modelProviderConnections,
+      providerModelDiscovery,
     );
   if (handledModelProviderConnections) {
     return;

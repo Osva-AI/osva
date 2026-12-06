@@ -103,6 +103,7 @@ describe("B5.6B REMOTE_HTTP H6 dynamic activation", () => {
               ? fakeOrigin
               : `${fakeOrigin}/v1`,
             allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
           },
           credentialRef: { key: "OPENAI_API_KEY" },
         },

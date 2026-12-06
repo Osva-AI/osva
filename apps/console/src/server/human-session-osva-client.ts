@@ -219,6 +219,55 @@ export function createHumanSessionOsvaClient(
         })
         .then(toDataOnly),
 
+    updateModelProfile: (modelProfileId, body) =>
+      upstream
+        .requestJson(ctx, {
+          method: "PATCH",
+          path: `/v1/model-profiles/${encodeURIComponent(modelProfileId)}`,
+          body,
+        })
+        .then(toDataOnly),
+
+    archiveModelProfile: (modelProfileId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "POST",
+          path: `/v1/model-profiles/${encodeURIComponent(modelProfileId)}/archive`,
+        })
+        .then(toDataOnly),
+
+    restoreModelProfile: (modelProfileId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "POST",
+          path: `/v1/model-profiles/${encodeURIComponent(modelProfileId)}/restore`,
+        })
+        .then(toDataOnly),
+
+    deleteModelProfile: (modelProfileId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "DELETE",
+          path: `/v1/model-profiles/${encodeURIComponent(modelProfileId)}`,
+        })
+        .then(toDataOnly),
+
+    getModelProfileDependencies: (modelProfileId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "GET",
+          path: `/v1/model-profiles/${encodeURIComponent(modelProfileId)}/dependencies`,
+        })
+        .then(toDataOnly),
+
+    getModelResourceUsage: () =>
+      upstream
+        .requestJson(ctx, {
+          method: "GET",
+          path: "/v1/model-resource-dependencies",
+        })
+        .then(toDataOnly),
+
     listInferenceBudgetPolicies: () =>
       upstream
         .requestJson(ctx, {
@@ -350,6 +399,125 @@ export function createHumanSessionOsvaClient(
           method: "POST",
           path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}/versions/${encodeURIComponent(connectionVersionId)}/test`,
           body,
+        })
+        .then(toDataOnly),
+
+    updateModelProviderConnection: (connectionId, body) =>
+      upstream
+        .requestJson(ctx, {
+          method: "PATCH",
+          path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}`,
+          body,
+        })
+        .then(toDataOnly),
+
+    archiveModelProviderConnection: (connectionId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "POST",
+          path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}/archive`,
+        })
+        .then(toDataOnly),
+
+    restoreModelProviderConnection: (connectionId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "POST",
+          path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}/restore`,
+        })
+        .then(toDataOnly),
+
+    deleteModelProviderConnection: (connectionId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "DELETE",
+          path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}`,
+        })
+        .then(toDataOnly),
+
+    getModelProviderConnectionDependencies: (connectionId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "GET",
+          path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}/dependencies`,
+        })
+        .then(toDataOnly),
+
+    listProviderModels: (connectionId, connectionVersionId, refresh) =>
+      upstream
+        .requestJson(ctx, {
+          method: "GET",
+          path: `/v1/model-provider-connections/${encodeURIComponent(connectionId)}/versions/${encodeURIComponent(connectionVersionId)}/models${refresh === true ? "?refresh=true" : ""}`,
+        })
+        .then(toDataOnly),
+
+    listManagedCredentials: () =>
+      upstream
+        .requestJson(ctx, {
+          method: "GET",
+          path: "/v1/managed-credentials",
+        })
+        .then(toDataOnly),
+
+    getManagedCredential: (credentialId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "GET",
+          path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}`,
+        })
+        .then(toDataOnly),
+
+    createManagedCredential: (body) =>
+      upstream
+        .requestJson(ctx, {
+          method: "POST",
+          path: "/v1/managed-credentials",
+          body,
+        })
+        .then(toDataOnly),
+
+    rotateManagedCredential: (credentialId, body) =>
+      upstream
+        .requestJson(ctx, {
+          method: "POST",
+          path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}/versions`,
+          body,
+        })
+        .then(toDataOnly),
+
+    disableManagedCredential: (credentialId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "POST",
+          path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}/disable`,
+          body: {},
+        })
+        .then(toDataOnly),
+
+    revokeManagedCredential: (credentialId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "POST",
+          path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}/revoke`,
+          body: {},
+        })
+        .then(toDataOnly),
+
+    revokeManagedCredentialVersion: (credentialId, credentialVersionId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "POST",
+          path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}/versions/${encodeURIComponent(credentialVersionId)}/revoke`,
+          body: {},
+        })
+        .then(toDataOnly),
+
+    enableManagedCredential: (credentialId) =>
+      upstream
+        .requestJson(ctx, {
+          method: "POST",
+          path: `/v1/managed-credentials/${encodeURIComponent(credentialId)}/enable`,
+          body: {},
         })
         .then(toDataOnly),
 

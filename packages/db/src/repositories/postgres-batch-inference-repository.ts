@@ -34,6 +34,7 @@ import { mapDatabaseError } from "../postgres-errors.js";
 import { batchInferenceItems } from "../schema/batch-inference-items.js";
 import { batchInferenceJobs } from "../schema/batch-inference-jobs.js";
 import { workspaceBatchInferencePolicies } from "../schema/workspace-batch-inference-policies.js";
+import { lockModelResourceReferences } from "./model-resource-locks.js";
 
 const NONTERMINAL = [
   "CREATED",
@@ -112,6 +113,11 @@ export class PostgresBatchInferenceJobRepository implements BatchInferenceJobRep
     try {
       await this.database.db.transaction(async (tx) => {
         const job = input.job;
+        await lockModelResourceReferences(tx, {
+          workspaceId: job.workspaceId,
+          modelProfileVersionIds: [job.modelProfileVersionId],
+          connectionVersionIds: [job.providerConnectionVersionId],
+        });
         await tx.insert(batchInferenceJobs).values({
           id: job.id,
           workspaceId: job.workspaceId,

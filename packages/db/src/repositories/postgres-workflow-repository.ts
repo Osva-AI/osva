@@ -28,6 +28,7 @@ import {
   postgresErrorCode,
 } from "../postgres-errors.js";
 import { workflowVersions } from "../schema/workflow-versions.js";
+import { lockModelResourceReferences } from "./model-resource-locks.js";
 import { workflows } from "../schema/workflows.js";
 
 export class PostgresWorkflowRepository implements WorkflowRepository {
@@ -123,9 +124,15 @@ export class PostgresWorkflowRepository implements WorkflowRepository {
     }
 
     try {
-      await this.database.db
-        .insert(workflowVersions)
-        .values(workflowVersionToRow(workflowVersion));
+      await this.database.db.transaction(async (tx) => {
+        await lockModelResourceReferences(tx, {
+          workspaceId: workflowVersion.workspaceId,
+          documents: [JSON.stringify(workflowVersion.definition)],
+        });
+        await tx
+          .insert(workflowVersions)
+          .values(workflowVersionToRow(workflowVersion));
+      });
     } catch (error) {
       if (postgresErrorCode(error) === POSTGRES_UNIQUE_VIOLATION) {
         const constraint = postgresConstraintName(error);
@@ -176,6 +183,11 @@ export class PostgresWorkflowRepository implements WorkflowRepository {
         .select({ maxVersion: max(workflowVersions.version) })
         .from(workflowVersions)
         .where(eq(workflowVersions.workflowId, input.workflowId));
+
+      await lockModelResourceReferences(tx, {
+        workspaceId: workflowRow.workspaceId,
+        documents: [JSON.stringify(input.definition)],
+      });
 
       const nextVersion = (aggregate?.maxVersion ?? 0) + 1;
       const workflowVersion = WorkflowVersion.create({

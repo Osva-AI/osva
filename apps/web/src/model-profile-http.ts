@@ -7,13 +7,17 @@ import {
   modelProfileResourceSchema,
   modelProfileVersionListResourceSchema,
   modelProfileVersionResourceSchema,
+  modelResourceDependencyReportSchema,
+  modelResourceUsageSummarySchema,
   updateModelProfileRequestSchema,
 } from "@osva-ai/contracts/schemas";
 import type {
   ModelProfile,
   ModelProfileApplication,
   ModelProfileVersion,
+  ModelProfileVersionVerificationView,
 } from "@osva/domain";
+import { toPublicModelConnectivityVerificationDiagnostics } from "@osva/domain";
 import {
   requireControlPlaneScope,
   requireControlPlaneWorkspaceId,
@@ -28,6 +32,30 @@ export async function handleModelProfileRegistryRequest(
   path: string,
   modelProfiles: ModelProfileApplication,
 ): Promise<boolean> {
+  if (
+    path === "/v1/model-resource-dependencies" ||
+    path === "/v1/model-resource-dependencies/"
+  ) {
+    try {
+      if (method !== "GET") {
+        sendJson(
+          response,
+          405,
+          { status: "method_not_allowed" },
+          { allow: "GET" },
+        );
+        return true;
+      }
+      const summary = await modelProfiles.summarizeModelResourceUsage.execute(
+        requireControlPlaneScope(),
+      );
+      sendJson(response, 200, modelResourceUsageSummarySchema.parse(summary));
+    } catch (error) {
+      sendHttpError(response, error);
+    }
+    return true;
+  }
+
   const route = matchModelProfileRoute(path);
   if (route === undefined) {
     return false;
@@ -51,6 +79,9 @@ export async function handleModelProfileRegistryRequest(
 type ModelProfileRoute =
   | { readonly kind: "collection" }
   | { readonly kind: "item"; readonly modelProfileId: ModelProfileId }
+  | { readonly kind: "archive"; readonly modelProfileId: ModelProfileId }
+  | { readonly kind: "restore"; readonly modelProfileId: ModelProfileId }
+  | { readonly kind: "dependencies"; readonly modelProfileId: ModelProfileId }
   | { readonly kind: "versions"; readonly modelProfileId: ModelProfileId }
   | {
       readonly kind: "version";
@@ -129,12 +160,72 @@ async function dispatchModelProfileRoute(
       return;
     }
 
+    if (method === "DELETE") {
+      await modelProfiles.deleteModelProfile.execute(
+        scope,
+        route.modelProfileId,
+      );
+      sendJson(response, 200, { status: "deleted" });
+      return;
+    }
+
     sendJson(
       response,
       405,
       { status: "method_not_allowed" },
-      { allow: "GET, PATCH" },
+      { allow: "GET, PATCH, DELETE" },
     );
+    return;
+  }
+
+  if (
+    route.kind === "archive" ||
+    route.kind === "restore" ||
+    route.kind === "dependencies"
+  ) {
+    if (route.kind === "dependencies") {
+      if (method !== "GET") {
+        sendJson(
+          response,
+          405,
+          { status: "method_not_allowed" },
+          { allow: "GET" },
+        );
+        return;
+      }
+      const report =
+        await modelProfiles.inspectModelProfileDependencies.execute(
+          scope,
+          route.modelProfileId,
+        );
+      sendJson(
+        response,
+        200,
+        modelResourceDependencyReportSchema.parse(report),
+      );
+      return;
+    }
+
+    if (method !== "POST") {
+      sendJson(
+        response,
+        405,
+        { status: "method_not_allowed" },
+        { allow: "POST" },
+      );
+      return;
+    }
+    const profile =
+      route.kind === "archive"
+        ? await modelProfiles.archiveModelProfile.execute(
+            scope,
+            route.modelProfileId,
+          )
+        : await modelProfiles.restoreModelProfile.execute(
+            scope,
+            route.modelProfileId,
+          );
+    sendJson(response, 200, toModelProfileResource(profile));
     return;
   }
 
@@ -144,7 +235,16 @@ async function dispatchModelProfileRoute(
         scope,
         route.modelProfileId,
       );
-      sendJson(response, 200, toModelProfileVersionListResource(versions));
+      const verificationViews =
+        await modelProfiles.listModelProfileVersionVerifications.execute(
+          scope,
+          route.modelProfileId,
+        );
+      sendJson(
+        response,
+        200,
+        toModelProfileVersionListResource(versions, verificationViews),
+      );
       return;
     }
 
@@ -215,6 +315,39 @@ function matchModelProfileRoute(path: string): ModelProfileRoute | undefined {
   if (
     segments.length === 2 &&
     segments[0] !== undefined &&
+    segments[1] === "archive"
+  ) {
+    return {
+      kind: "archive",
+      modelProfileId: segments[0] as ModelProfileId,
+    };
+  }
+
+  if (
+    segments.length === 2 &&
+    segments[0] !== undefined &&
+    segments[1] === "restore"
+  ) {
+    return {
+      kind: "restore",
+      modelProfileId: segments[0] as ModelProfileId,
+    };
+  }
+
+  if (
+    segments.length === 2 &&
+    segments[0] !== undefined &&
+    segments[1] === "dependencies"
+  ) {
+    return {
+      kind: "dependencies",
+      modelProfileId: segments[0] as ModelProfileId,
+    };
+  }
+
+  if (
+    segments.length === 2 &&
+    segments[0] !== undefined &&
     segments[1] === "versions"
   ) {
     return { kind: "versions", modelProfileId: segments[0] as ModelProfileId };
@@ -242,8 +375,21 @@ function toModelProfileResource(profile: ModelProfile) {
     workspaceId: profile.workspaceId,
     key: profile.key,
     name: profile.name,
+    ...lifecycleFields(profile),
     createdAt: profile.createdAt.toISOString(),
   });
+}
+
+function lifecycleFields(resource: {
+  readonly status: "ACTIVE" | "ARCHIVED";
+  readonly archivedAt?: Date;
+}) {
+  return {
+    status: resource.status,
+    ...(resource.archivedAt === undefined
+      ? {}
+      : { archivedAt: resource.archivedAt.toISOString() }),
+  };
 }
 
 function toModelProfileListResource(profiles: readonly ModelProfile[]) {
@@ -253,12 +399,16 @@ function toModelProfileListResource(profiles: readonly ModelProfile[]) {
       workspaceId: profile.workspaceId,
       key: profile.key,
       name: profile.name,
+      ...lifecycleFields(profile),
       createdAt: profile.createdAt.toISOString(),
     })),
   });
 }
 
-function toModelProfileVersionResource(version: ModelProfileVersion) {
+function toModelProfileVersionResource(
+  version: ModelProfileVersion,
+  verification?: ModelProfileVersionVerificationView,
+) {
   return modelProfileVersionResourceSchema.parse({
     id: version.id,
     modelProfileId: version.modelProfileId,
@@ -268,23 +418,54 @@ function toModelProfileVersionResource(version: ModelProfileVersion) {
     pricing: version.pricing,
     modelProviderConnectionVersionId: version.modelProviderConnectionVersionId,
     createdAt: version.createdAt.toISOString(),
+    ...(verification === undefined
+      ? {}
+      : {
+          verification: {
+            outcome: verification.outcome,
+            checkedAt: verification.checkedAt.toISOString(),
+            ...(verification.lastSuccessAt === undefined
+              ? {}
+              : { lastSuccessAt: verification.lastSuccessAt.toISOString() }),
+            ...(verification.failureCode !== undefined &&
+            verification.failureCode.length > 0
+              ? { failureCode: verification.failureCode }
+              : {}),
+            ...((): Record<string, never> | { diagnostics: object } => {
+              const diagnostics =
+                toPublicModelConnectivityVerificationDiagnostics(
+                  verification.diagnostics,
+                );
+              return diagnostics === undefined ? {} : { diagnostics };
+            })(),
+            bindingConnectionVersionId: verification.bindingConnectionVersionId,
+            ...(verification.bindingCredentialVersionId === undefined
+              ? {}
+              : {
+                  bindingCredentialVersionId:
+                    verification.bindingCredentialVersionId,
+                }),
+            appliesToCurrentBinding: verification.appliesToCurrentBinding,
+            credentialUsable: verification.credentialUsable,
+          },
+        }),
   });
 }
 
 function toModelProfileVersionListResource(
   versions: readonly ModelProfileVersion[],
+  verificationViews: readonly ModelProfileVersionVerificationView[] = [],
 ) {
+  const verificationsByVersionId = new Map(
+    verificationViews.map((view) => [view.modelProfileVersionId, view]),
+  );
   return modelProfileVersionListResourceSchema.parse({
-    versions: versions.map((version) => ({
-      id: version.id,
-      modelProfileId: version.modelProfileId,
-      version: version.version,
-      provider: version.provider,
-      model: version.model,
-      modelProviderConnectionVersionId:
-        version.modelProviderConnectionVersionId,
-      createdAt: version.createdAt.toISOString(),
-    })),
+    versions: versions.map((version) =>
+      toModelProfileVersionResource(
+        version,
+        verificationsByVersionId.get(version.id),
+      ),
+    ),
   });
 }
 export const V1_HTTP_ROUTES = [
@@ -292,6 +473,11 @@ export const V1_HTTP_ROUTES = [
   { method: "POST", path: "/v1/model-profiles" },
   { method: "GET", path: "/v1/model-profiles/:modelProfileId" },
   { method: "PATCH", path: "/v1/model-profiles/:modelProfileId" },
+  { method: "DELETE", path: "/v1/model-profiles/:modelProfileId" },
+  { method: "POST", path: "/v1/model-profiles/:modelProfileId/archive" },
+  { method: "POST", path: "/v1/model-profiles/:modelProfileId/restore" },
+  { method: "GET", path: "/v1/model-profiles/:modelProfileId/dependencies" },
+  { method: "GET", path: "/v1/model-resource-dependencies" },
   { method: "GET", path: "/v1/model-profiles/:modelProfileId/versions" },
   { method: "POST", path: "/v1/model-profiles/:modelProfileId/versions" },
   {

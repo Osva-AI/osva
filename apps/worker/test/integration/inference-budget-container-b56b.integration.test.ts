@@ -247,6 +247,7 @@ describe.skipIf(!dockerAvailable)("B5.6B container inference budget", () => {
               ? fakeOrigin
               : `${fakeOrigin}/v1`,
             allowPrivateNetworks: true,
+            authorizeCredentialUse: true,
           },
           credentialRef: { key: "OPENAI_API_KEY" },
         },

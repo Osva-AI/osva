@@ -85,6 +85,7 @@ export async function provisionModelStreamAgent(
         endpoint: {
           baseUrl: stack.fakeOpenAI.origin,
           allowPrivateNetworks: true,
+          authorizeCredentialUse: true,
         },
         credentialRef: { key: "OPENAI_API_KEY" },
       },

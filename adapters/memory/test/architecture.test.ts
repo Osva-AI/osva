@@ -117,15 +117,21 @@ describe("architecture import restrictions", () => {
 
   it("keeps domain and contracts free of adapters-memory imports", () => {
     const violations: string[] = [];
+    const forbiddenNeedle = "@osva/adapters-memory";
 
     for (const directory of [domainSrc, contractsSrc]) {
       for (const file of walkTypeScriptFiles(directory)) {
-        for (const specifier of collectImportSpecifiers(
-          fs.readFileSync(file, "utf8"),
-        )) {
+        const source = fs.readFileSync(file, "utf8");
+        const uncommented = source
+          .replace(/\/\*[\s\S]*?\*\//g, "")
+          .replace(/^\s*\/\/.*$/gm, "");
+        if (!uncommented.includes(forbiddenNeedle)) {
+          continue;
+        }
+        for (const specifier of collectImportSpecifiers(source)) {
           if (
-            specifier === "@osva/adapters-memory" ||
-            specifier.startsWith("@osva/adapters-memory/")
+            specifier === forbiddenNeedle ||
+            specifier.startsWith(`${forbiddenNeedle}/`)
           ) {
             violations.push(
               `${toRepoPath(file)} imports forbidden '${specifier}'`,

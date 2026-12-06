@@ -33,8 +33,14 @@ import {
   InvalidWorkflowRunTransitionError,
   InvalidApprovalRequestTransitionError,
   LifecycleConflictError,
+  ModelResourceDeletionBlockedError,
   ModelProfileNotFoundError,
   ModelProfileVersionNotFoundError,
+  ManagedCredentialNotFoundError,
+  ManagedCredentialVersionNotFoundError,
+  DuplicateManagedCredentialNameError,
+  ManagedCredentialIdempotencyConflictError,
+  CredentialEncryptionUnavailableError,
   ToolNotFoundError,
   ToolVersionNotFoundError,
   RunAttemptNotFoundError,
@@ -255,7 +261,9 @@ export function sendHttpError(response: ServerResponse, error: unknown): void {
     error instanceof ArtifactNotFoundError ||
     error instanceof KnowledgeSourceNotFoundError ||
     error instanceof KnowledgeIndexNotFoundError ||
-    error instanceof ApiKeyNotFoundError
+    error instanceof ApiKeyNotFoundError ||
+    error instanceof ManagedCredentialNotFoundError ||
+    error instanceof ManagedCredentialVersionNotFoundError
   ) {
     sendV1Error(
       response,
@@ -286,6 +294,24 @@ export function sendHttpError(response: ServerResponse, error: unknown): void {
     error instanceof DuplicateToolKeyError ||
     error instanceof DuplicateScheduleKeyError ||
     error instanceof DuplicateWorkflowKeyError ||
+    error instanceof DuplicateManagedCredentialNameError ||
+    error instanceof ManagedCredentialIdempotencyConflictError
+  ) {
+    sendJson(response, 409, { status: "conflict" });
+    return;
+  }
+
+  if (error instanceof ModelResourceDeletionBlockedError) {
+    sendJson(response, 409, {
+      status: "conflict",
+      code: "model_resource_in_use",
+      message: error.message,
+      dependencies: error.report,
+    });
+    return;
+  }
+
+  if (
     error instanceof LifecycleConflictError ||
     error instanceof InvalidRunAttemptStateError
   ) {
@@ -404,6 +430,16 @@ export function sendHttpError(response: ServerResponse, error: unknown): void {
 
   if (error instanceof ArtifactBlobUnavailableError) {
     sendJson(response, 503, { status: "unavailable" });
+    return;
+  }
+
+  if (error instanceof CredentialEncryptionUnavailableError) {
+    sendV1Error(
+      response,
+      503,
+      PUBLIC_API_ERROR_CODES.SERVICE_UNAVAILABLE,
+      requestId,
+    );
     return;
   }
 

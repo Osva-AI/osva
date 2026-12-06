@@ -185,3 +185,15 @@ Branch: **`feat/b5-inference-governance`**. See [`../implementation/B5_INFERENCE
 - ✅ B5.6A Runtime matrix — Trusted TypeScript, Declarative, REMOTE_HTTP (local integration **PASS**)
 - ✅ B5.6B Container K-series — **10/10 PASS** local Docker; K9 streaming **UNSUPPORTED**
 - ⏳ **RC human gates** — `verify:ci:clean`, hosted CI, `db:migrations:integrity`, `docker-image-smoke` — **PENDING** (do not mark PASS until operator confirms)
+
+## CRED — Managed credentials and Console Models
+
+Branch: **`feat/managed-credentials`**. See [ADR-014](../adr/ADR-014-managed-credential-encryption.md) · [`../operations/CRED_MANAGED_CREDENTIALS_CLOSEOUT_SUMMARY.md`](../operations/CRED_MANAGED_CREDENTIALS_CLOSEOUT_SUMMARY.md) · [`../contracts/REST_API_V1.md`](../contracts/REST_API_V1.md) § Managed credentials.
+
+- ✅ CRED.1 Workspace-managed provider keys — PostgreSQL ciphertext (`0046`), `@osva/adapters-credential-crypto`, web `/v1/managed-credentials`, worker resolution
+- ✅ CRED.2 Security closure — version revoke, approved custom endpoints (`0047`), scoped `OSVA_EXTERNAL_SECRET_GRANTS`, env secret default-deny
+- ✅ CRED.3 Model resource lifecycle — archive/restore and dependency-gated delete (`0048`)
+- ✅ CRED.4 Model discovery, connectivity verification persistence (`0049`), Console Models setup/update flows (operator-accepted UI for this slice)
+- ⏳ **Release / hosted verification** — `verify:pre-push`, hosted CI, full integration-profile obligations — **PENDING** (do not claim milestone **verification-complete** until operator confirms)
+
+**CRED acceptance vs verification:** Implementation on branch; **not** unconditional release qualification. Operator live checks: OpenAI catalog discovery and Anthropic connectivity. **Gemini live connectivity is not verified** in this slice.

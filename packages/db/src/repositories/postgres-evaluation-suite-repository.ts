@@ -69,6 +69,7 @@ import { evaluationRunGateAssessments } from "../schema/evaluation-run-gate-asse
 import { evaluationCases } from "../schema/evaluation-cases.js";
 import { evaluationRuns } from "../schema/evaluation-runs.js";
 import { evaluationSuiteVersions } from "../schema/evaluation-suite-versions.js";
+import { lockModelResourceReferences } from "./model-resource-locks.js";
 import { evaluationSuites } from "../schema/evaluation-suites.js";
 
 export class PostgresEvaluationSuiteRepository implements EvaluationSuiteRepository {
@@ -556,9 +557,18 @@ export class PostgresEvaluationSuiteRepository implements EvaluationSuiteReposit
     }
 
     try {
-      await this.database.db
-        .insert(evaluationRunGateAssessments)
-        .values(evaluationRunGateAssessmentToRow(assessment));
+      await this.database.db.transaction(async (tx) => {
+        await lockModelResourceReferences(tx, {
+          workspaceId: assessment.workspaceId,
+          documents: [
+            JSON.stringify(assessment.policySnapshot),
+            JSON.stringify(assessment.assessment),
+          ],
+        });
+        await tx
+          .insert(evaluationRunGateAssessments)
+          .values(evaluationRunGateAssessmentToRow(assessment));
+      });
     } catch (error) {
       if (postgresErrorCode(error) === POSTGRES_UNIQUE_VIOLATION) {
         const stored = await this.findGateAssessmentByEvaluationRunId(
@@ -614,6 +624,21 @@ export class PostgresEvaluationSuiteRepository implements EvaluationSuiteReposit
     tx: PostgresJsDatabase<DatabaseSchema>,
     evaluationCase: EvaluationCase,
   ): Promise<void> {
+    const [suiteVersion] = await tx
+      .select({ workspaceId: evaluationSuiteVersions.workspaceId })
+      .from(evaluationSuiteVersions)
+      .where(
+        eq(evaluationSuiteVersions.id, evaluationCase.evaluationSuiteVersionId),
+      )
+      .limit(1);
+    if (suiteVersion !== undefined) {
+      await lockModelResourceReferences(tx, {
+        workspaceId: suiteVersion.workspaceId,
+        documents: [JSON.stringify(evaluationCase.evaluator)],
+        rejectArchivedProfiles: true,
+        rejectArchivedConnections: true,
+      });
+    }
     try {
       await tx
         .insert(evaluationCases)

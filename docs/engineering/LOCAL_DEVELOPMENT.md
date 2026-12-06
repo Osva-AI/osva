@@ -238,6 +238,10 @@ Set **core** variables in **each** terminal that runs web, worker, scheduler, wo
 
 Optional worker-only: `OPENAI_API_KEY`, remote HTTP / container settings per [`.env.example`](../../.env.example).
 
+**Managed credentials (Console Models):** Web and worker need the same optional master key (`OSVA_CREDENTIAL_MASTER_KEY_FILE` or `OSVA_CREDENTIAL_MASTER_KEY`, and `OSVA_CREDENTIAL_KEY_ID`). Without it, apps still start; managed credential APIs return unavailable. On Windows, dot-source [`scripts/local/load-contributor-env.ps1`](../../scripts/local/load-contributor-env.ps1) — it creates gitignored `.osva/credential-master.key` once (never prints or overwrites an existing file) and exports absolute paths for web/worker terminals. See [`../deployment/CONFIGURATION.md`](../deployment/CONFIGURATION.md) § Managed credentials.
+
+Scoped external env resolution: `OSVA_EXTERNAL_SECRET_GRANTS` (default deny); migration-only `OSVA_EXTERNAL_SECRET_LEGACY_UNSCOPED` — see [`.env.example`](../../.env.example) comments.
+
 Example PowerShell block (repository root):
 
 ```powershell
